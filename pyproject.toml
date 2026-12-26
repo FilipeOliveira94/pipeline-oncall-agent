@@ -5,7 +5,13 @@ description = "AI agent that diagnoses data pipeline failures with cited evidenc
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "anthropic==2.25.0",
+    "httpx2==2.18.1",
+]
+
+[project.scripts]
+pipeline-oncall = "pipeline_oncall_agent.cli:main"
 
 [dependency-groups]
 dev = [

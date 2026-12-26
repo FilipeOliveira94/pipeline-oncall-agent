@@ -15,6 +15,18 @@ uv sync
 uv run pytest
 ```
 
+### Model API spending
+
+v0.1 may spend at most $60 on the model API: $5 on dry runs, $35 on development and $20 on the final run. Before each request the client reserves the most it could cost, and does not send one that could pass the limit. This prints what each stage has spent and what is left:
+
+```sh
+uv run pipeline-oncall spending
+```
+
+- **Key:** paid runs read it from `PIPELINE_ONCALL_API_KEY` and from nowhere else. No command makes a paid call yet.
+- **Record:** `~/.local/share/pipeline-oncall-agent/spending.jsonl`, shared by all checkouts. Deleting it would reset the count.
+- **Limits:** in `src/pipeline_oncall_agent/model/limits.py`. No option or environment variable changes them.
+
 ## Repository settings
 
 Merged branches are deleted automatically:

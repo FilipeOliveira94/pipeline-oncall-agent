@@ -20,6 +20,11 @@ All of 2026-12-26, approved by Filipe with the plan of the repository setup PR.
 - **Lineage has a fallback.** The dbt manifest covers Gold when OpenLineage has a gap.
 - **No fallback to another model** when one refuses or fails, because the result would then not belong to one model.
 
+With the plan of POA-7, also of 2026-12-26:
+
+- **One spending record for all worktrees,** `~/.local/share/pipeline-oncall-agent/spending.jsonl`. In the repo, each worktree would count only its own runs. It is not in git, so a wiped disk loses it; the Console limit of the key's workspace, set in POA-11, is the second stop.
+- **A request with no known outcome counts at the most it could cost.** Anthropic does not bill a request it turns down, but does bill one that the client gave up on. So a stage can stop a little early, and never late.
+
 ## Reports
 
 None yet.
