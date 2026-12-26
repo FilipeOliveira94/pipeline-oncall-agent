@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.local/share/pipeline-oncall-agent/heldout/**)",
+      "Bash(*pipeline-oncall-agent/heldout*)",
+      "Bash(*heldout/*)"
+    ]
+  }
+}
