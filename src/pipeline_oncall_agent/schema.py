@@ -70,7 +70,7 @@ def _repeated_key(data: str) -> str | None:
 
 def parse[M: Strict](model: type[M], data: str, where: str) -> M:
     """Read one JSON object. ``where`` is the file, and the line when there are several."""
-    if key := _repeated_key(data):
+    if (key := _repeated_key(data)) is not None:
         raise FormatError(f"{where}: {shown(key)}: is there twice")
     try:
         return model.model_validate_json(data)

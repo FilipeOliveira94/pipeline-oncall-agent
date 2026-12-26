@@ -146,6 +146,10 @@ def test_unknown_names_that_could_be_values_are_not_repeated(copy: Path) -> None
     assert "line 1: <unknown name>: " in evidence_error(copy)
     path.write_text(original.replace('"reason": ', f'"reason": "{PLANTED}", "reason": '))
     assert "line 1: reason: is there twice" in evidence_error(copy)
+    path.write_text(
+        original.replace('"reason": ', f'"reason": {{"": "{PLANTED}", "": 1}}, "reason": ')
+    )
+    assert "line 1: <unknown name>: is there twice" in evidence_error(copy)
     path.write_text(original)
     (folder / PLANTED).touch()
     assert PLANTED not in evidence_error(copy)
