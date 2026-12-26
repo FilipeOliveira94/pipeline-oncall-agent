@@ -19,10 +19,12 @@ from pipeline_oncall_agent.schema import (
     Name,
     Strict,
     Text,
+    check_folder,
     check_incident_id,
     lines_of,
     parse,
     read_text,
+    shown,
 )
 
 Count = Annotated[int, Field(ge=0)]
@@ -269,12 +271,12 @@ def load_evidence(root: Path, incident_id: str) -> Evidence:
     check_incident_id(incident_id)
     folder = root / incident_id / "evidence"
     where = f"{incident_id}/evidence"
-    _check_folder(folder.parent, incident_id)
-    _check_folder(folder, where)
+    check_folder(folder.parent, incident_id)
+    check_folder(folder, where)
 
     allowed = {"incident.json", "logs", *(f"{name}.jsonl" for name in RECORDS)}
     if extra := sorted(p.name for p in folder.iterdir() if p.name not in allowed):
-        raise FormatError(f"{where}/{extra[0]}: is not an evidence file")
+        raise FormatError(f"{where}/{shown(extra[0])}: is not an evidence file")
 
     info = parse(
         IncidentInfo,
@@ -296,24 +298,18 @@ def load_evidence(root: Path, incident_id: str) -> Evidence:
 
 def _load_logs(folder: Path, where: str, index: Sequence[LogFile]) -> dict[str, tuple[str, ...]]:
     logs: dict[str, tuple[str, ...]] = {}
+    files: set[str] = set()
+    # Git keeps no empty folder, so without logs it may be absent.
+    if index or (folder / "logs").is_symlink() or (folder / "logs").exists():
+        check_folder(folder / "logs", f"{where}/logs")
+        files = {path.name for path in (folder / "logs").iterdir()}
     for n, log in enumerate(index, start=1):
         if log.name in logs:
             raise FormatError(f"{where}/logs.jsonl line {n}: name: is used twice")
-        _check_folder(folder / "logs", f"{where}/logs")
         file = f"{log.name}.log"
         logs[log.name] = tuple(lines_of(read_text(folder / "logs" / file, f"{where}/logs/{file}")))
         if len(logs[log.name]) > log.total_lines:
             raise FormatError(f"{where}/logs.jsonl line {n}: total_lines: the file has more lines")
-    # Git keeps no empty folder, so without logs it may be absent.
-    if (folder / "logs").is_dir():
-        known = {f"{name}.log" for name in logs}
-        if extra := sorted(p.name for p in (folder / "logs").iterdir() if p.name not in known):
-            raise FormatError(f"{where}/logs/{extra[0]}: is not in logs.jsonl")
+    if extra := sorted(files - {f"{name}.log" for name in logs}):
+        raise FormatError(f"{where}/logs/{shown(extra[0])}: is not in logs.jsonl")
     return logs
-
-
-def _check_folder(folder: Path, where: str) -> None:
-    if folder.is_symlink():
-        raise FormatError(f"{where}: is a link")
-    if not folder.is_dir():
-        raise FormatError(f"{where}: is missing")

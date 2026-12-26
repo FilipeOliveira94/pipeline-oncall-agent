@@ -15,6 +15,7 @@ from pipeline_oncall_agent.schema import (
     IncidentId,
     Strict,
     Text,
+    check_folder,
     parse,
     read_text,
 )
@@ -63,6 +64,7 @@ def load_answer_key(root: Path, evidence: Evidence) -> AnswerKey:
     """Load ``<root>/<id>/`` and check its evidence ids against the recording."""
     incident_id = evidence.info.incident_id
     folder = root / incident_id
+    check_folder(folder, incident_id)
     expected_file = f"{incident_id}/expected.json"
     supporting_file = f"{incident_id}/supporting.json"
     key = AnswerKey(

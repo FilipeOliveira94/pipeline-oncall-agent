@@ -1,8 +1,10 @@
 """What every schema of this project shares: strict models and errors without values."""
 
+import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
@@ -36,13 +38,45 @@ class Strict(BaseModel):
     )
 
 
-def parse[M: Strict](model: type[M], data: str | bytes, where: str) -> M:
+def shown(name: str) -> str:
+    """A field or file name from the input, unless it could be a value."""
+    return name if re.fullmatch(r"[a-z_]{1,40}(\.[a-z]{1,5})?", name) else "<unknown name>"
+
+
+def _problem(error: Mapping[str, Any]) -> str:
+    message = error["msg"]
+    place = [str(part) for part in error["loc"]]
+    if error["type"] == "extra_forbidden":
+        place[-1] = shown(place[-1])
+    if error["type"] == "union_tag_invalid":  # Its message repeats the value.
+        message = "Input is not one of the known kinds"
+    return ": ".join([".".join(place), message]) if place else message
+
+
+def _repeated_key(data: str) -> str | None:
+    """JSON keeps the last of two equal keys, so the first would go unchecked."""
+    repeated: list[str] = []
+
+    def collect(pairs: list[tuple[str, Any]]) -> None:
+        keys = [key for key, _ in pairs]
+        repeated.extend(key for key in keys if keys.count(key) > 1)
+
+    try:
+        json.loads(data, object_pairs_hook=collect)
+    except (ValueError, RecursionError):
+        return None  # Not JSON: the schema reports it.
+    return repeated[0] if repeated else None
+
+
+def parse[M: Strict](model: type[M], data: str, where: str) -> M:
     """Read one JSON object. ``where`` is the file, and the line when there are several."""
+    if key := _repeated_key(data):
+        raise FormatError(f"{where}: {shown(key)}: is there twice")
     try:
         return model.model_validate_json(data)
     except ValidationError as error:
         problems = [
-            ": ".join([*filter(None, [".".join(map(str, e["loc"]))]), e["msg"]])
+            _problem(e)
             for e in error.errors(include_input=False, include_context=False, include_url=False)
         ]
     # Outside the except block: the original error, which knows the values, is not chained.
@@ -52,6 +86,13 @@ def parse[M: Strict](model: type[M], data: str | bytes, where: str) -> M:
 def check_incident_id(incident_id: str) -> None:
     if not re.fullmatch(_INCIDENT_ID, incident_id):
         raise FormatError("incident id: must be INC- and four hexadecimal digits")
+
+
+def check_folder(folder: Path, where: str) -> None:
+    if folder.is_symlink():
+        raise FormatError(f"{where}: is a link")
+    if not folder.is_dir():
+        raise FormatError(f"{where}: is missing")
 
 
 def read_text(path: Path, where: str) -> str:

@@ -109,6 +109,61 @@ def test_wrong_field_is_named_without_its_value(copy: Path, name: str, field: st
     assert PLANTED not in message
 
 
+def places(record: object) -> list[tuple[str | int, ...]]:
+    """Every place in a record that holds a value."""
+    if isinstance(record, dict | list):
+        items = record.items() if isinstance(record, dict) else enumerate(record)
+        return [(key, *rest) for key, value in items for rest in places(value)]
+    return [()]
+
+
+@pytest.mark.parametrize("name", RECORDS)
+def test_no_field_repeats_its_value_in_an_error(copy: Path, name: str) -> None:
+    path = evidence_folder(copy) / f"{name}.jsonl"
+    original = json.loads(path.read_text().splitlines()[0])
+    refused = 0
+    for *parents, last in places(original):
+        record = json.loads(json.dumps(original))
+        target = record
+        for key in parents:
+            target = target[key]
+        # With a space, so that a name refuses it too.
+        target[last] = f"{PLANTED} x"
+        path.write_text(json.dumps(record))
+        try:
+            load_evidence(copy / "incidents", FAILURE)
+        except FormatError as error:
+            refused += 1
+            assert PLANTED not in str(error)
+    assert refused
+
+
+def test_unknown_names_that_could_be_values_are_not_repeated(copy: Path) -> None:
+    folder = evidence_folder(copy)
+    path = folder / "finding_counts.jsonl"
+    original = path.read_text()
+    change(path, **{PLANTED: 1})
+    assert "line 1: <unknown name>: " in evidence_error(copy)
+    path.write_text(original.replace('"reason": ', f'"reason": "{PLANTED}", "reason": '))
+    assert "line 1: reason: is there twice" in evidence_error(copy)
+    path.write_text(original)
+    (folder / PLANTED).touch()
+    assert PLANTED not in evidence_error(copy)
+
+
+def test_logs_folder_is_checked_without_an_index(copy: Path) -> None:
+    folder = evidence_folder(copy)
+    (folder / "logs.jsonl").write_text("")
+    assert "logs/<unknown name>: is not in logs.jsonl" in evidence_error(copy)
+    shutil.rmtree(folder / "logs")
+    assert load_evidence(copy / "incidents", FAILURE).log_lines == {}
+    (folder / "logs").write_text("x")
+    assert evidence_error(copy).endswith("evidence/logs: is missing")
+    (folder / "logs").unlink()
+    (folder / "logs").symlink_to(copy)
+    assert evidence_error(copy).endswith("evidence/logs: is a link")
+
+
 def test_error_names_the_line(copy: Path) -> None:
     change(evidence_folder(copy) / "step_runs.jsonl", line=3, status=PLANTED)
     assert "step_runs.jsonl line 3: status: " in evidence_error(copy)
@@ -207,6 +262,13 @@ def test_evidence_id_must_name_a_line() -> None:
         "step_runs",
     ):
         assert not evidence.has(invented), invented
+
+
+def test_linked_answer_folder_is_refused(copy: Path) -> None:
+    folder = copy / "answers" / FAILURE
+    folder.rename(copy / "elsewhere")
+    folder.symlink_to(copy / "elsewhere")
+    assert answer_error(copy) == f"{FAILURE}: is a link"
 
 
 @pytest.mark.parametrize(
