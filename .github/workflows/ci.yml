@@ -31,6 +31,8 @@ jobs:
             docs_only=true
             while IFS= read -r f; do
               case "$f" in
+                # Not docs here: the allowlist and the deny rules (AGENTS.md, "CI docs list").
+                AGENTS.md | .claude/settings.json) docs_only=false; break ;;
                 *.md | docs/* | .claude/* | AGENTS.md | CLAUDE.md | LICENSE) ;;
                 *) docs_only=false; break ;;
               esac
@@ -39,9 +41,9 @@ jobs:
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "docs_only=$docs_only"
 
+  # Runs on docs-only PRs too, so the secret scan sees every change.
   checks:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

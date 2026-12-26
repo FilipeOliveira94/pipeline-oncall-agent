@@ -56,7 +56,7 @@ None yet.
 ## Limitations
 
 - Most failures are planted or injected, by the same person and the same kind of coding agent that built the benchmark. Reports say so and show every wrong diagnosis.
-- The hashes prove that a kept-aside answer did not change. They do not make its cause secret: the kinds are public, so one of a pair gives away the other.
+- The hashes prove that a kept-aside answer did not change. They do not make it secret: POA-6 lists all 24 scenarios, so once the development half is committed, anyone can work out which ones are kept aside, the thread that tunes the agent included. What stays hidden is the evidence, the dates and tables, and the exact answers. The final README says so.
 - With 12 kept-aside incidents, one answer moves the result by 8 points.
 
 ## Risks

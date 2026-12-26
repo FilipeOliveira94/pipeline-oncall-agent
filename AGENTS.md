@@ -21,7 +21,7 @@ These are hard rules. Every change keeps them, and `.claude/review-checklist.md`
 | ODP documents | `docs/runbooks/` only |
 | dbt manifest | Node names, dependencies, resource type and column names. Never SQL, comments or descriptions |
 | Findings | Counts by check, reason, table and date |
-| Logs, run log, stream progress, lineage | Redacted and cut to a size limit |
+| Airflow run and task states, logs, run log, stream progress, lineage events | Redacted and cut to a size limit |
 | Live platform | Its own read-only accounts (ODP-218), with no access to `odp-evaluation`, `odp-landing` or raw |
 
 Agent code (`src/`) never imports `evals`, and the model has no web, shell or file tool. `docs/CONTEXT.md` names the ODP documents known to mention planted defects: they are for the people and agents who build the benchmark, never a source for this agent.
@@ -30,7 +30,7 @@ Agent code (`src/`) never imports `evals`, and the model has no web, shell or fi
 
 The published accuracy comes from 12 incidents that nobody tuned the agent on. Until the final run, their evidence, answers, settings and split seed are only in `~/.local/share/pipeline-oncall-agent/heldout/`, and this repo holds their ids and salted hashes.
 
-- No agent reads that folder. `.claude/settings.json` denies it; do not look for a way around, such as a script that prints a file from it.
+- No agent reads that folder. The deny rules in `.claude/settings.json` guard against accidents only: they match the path in a command, so a script gets past them, and they do not apply to sessions in other repos. The rule holds where they do not reach.
 - The recorder script reads it by itself and prints only the id and whether each check passed.
 - Never write in code, a prompt, a test, an issue or a PR what a kept-aside incident is, even when you can guess it.
 - The thread that records or writes incidents never tunes the agent.
@@ -82,4 +82,5 @@ Language, size and risk, review gates and model policy: `~/.agents/claude/workfl
 - **Skip review:** none
 - **Model exceptions:** none
 - **Actions minutes:** public (free)
+- **CI docs list:** the default without `AGENTS.md` and `.claude/settings.json`; the `checks` job (lint, format, secret scan) runs on docs-only PRs too
 - **Shared resources:** the Open Data Platform Compose stack (one checkout at a time)

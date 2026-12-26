@@ -19,8 +19,8 @@ The agent returns the probable cause, evidence with links, affected downstream t
 | Input | Source |
 | --- | --- |
 | Runs and task logs | Airflow |
-| Model and test results | dbt artifacts |
-| Upstream and downstream | OpenLineage |
+| Model results and test failures | The platform's run log and the task logs |
+| Upstream and downstream | OpenLineage, and the dbt manifest where it has a gap |
 | Step results, missing dates, stream progress | The platform's run log (PostgreSQL) |
 | Quality and reconciliation findings (counts, no business keys) | Open Data Platform tables |
 | Runbooks | Read directly in v0.1 |
