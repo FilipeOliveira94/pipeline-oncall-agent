@@ -1,0 +1,1 @@
+{"observed_at": "2026-12-20T06:05:00Z", "dataset": "readings", "kafka_partition": 0, "committed_end": 900100, "broker_latest": 900160, "lag": 60, "batch_id": 4100, "progress_at": "2026-12-20T06:04:40Z"}

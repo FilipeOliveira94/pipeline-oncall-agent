@@ -1,0 +1,319 @@
+"""The recorded evidence of one incident: ``incidents/<id>/evidence/``.
+
+Column names are the platform's own. ``docs/incident-format.md`` says which of
+them are settled in Open Data Platform v0.5.0 and which may still change.
+"""
+
+import datetime as dt
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, Field, StringConstraints
+
+from pipeline_oncall_agent.schema import (
+    FormatError,
+    IncidentId,
+    Name,
+    Strict,
+    Text,
+    check_incident_id,
+    lines_of,
+    parse,
+    read_text,
+)
+
+Count = Annotated[int, Field(ge=0)]
+Seconds = Annotated[float, Field(ge=0)]
+Layer = Literal["bronze", "silver", "gold"]
+# The shape, not the list: the platform still adds values.
+ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+LogName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$", max_length=200)]
+
+
+class IncidentInfo(Strict):
+    format_version: Literal[1]
+    incident_id: IncidentId
+    # "Now" for the question: whether a drop is late depends on it.
+    recorded_at: AwareDatetime
+    platform_version: Name
+
+
+class AirflowRun(Strict):
+    """Run ids repeat between DAGs, so a run is ``dag_id`` and ``run_id``."""
+
+    dag_id: Name
+    run_id: Name
+    state: Literal["queued", "running", "success", "failed"]
+    logical_date: AwareDatetime | None
+    data_interval_start: AwareDatetime | None
+    data_interval_end: AwareDatetime | None
+    start_date: AwareDatetime | None
+    end_date: AwareDatetime | None
+
+
+class AirflowTask(Strict):
+    """One attempt of one task."""
+
+    dag_id: Name
+    run_id: Name
+    task_id: Name
+    try_number: Count
+    state: (
+        Literal[
+            "scheduled",
+            "queued",
+            "running",
+            "success",
+            "restarting",
+            "failed",
+            "up_for_retry",
+            "up_for_reschedule",
+            "upstream_failed",
+            "skipped",
+            "deferred",
+            "removed",
+        ]
+        | None
+    )
+    start_date: AwareDatetime | None
+    end_date: AwareDatetime | None
+
+
+class TaskSource(Strict):
+    kind: Literal["task"]
+    dag_id: Name
+    run_id: Name
+    task_id: Name
+    try_number: Count
+
+
+class ServiceSource(Strict):
+    kind: Literal["service"]
+    service: Name
+    started_at: AwareDatetime
+
+
+class LogFile(Strict):
+    """Describes ``logs/<name>.log``."""
+
+    name: LogName
+    source: Annotated[TaskSource | ServiceSource, Field(discriminator="kind")]
+    # On the platform. The recorded file may be cut, never longer.
+    total_lines: Count
+
+
+class StepRun(Strict):
+    """``lakehouse_state.step_runs``. A row does not name its DAG or source."""
+
+    run_label: Name
+    step: Name
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
+    seconds: Seconds
+    status: Literal["ran", "skipped", "failed"]
+    full_rebuild: bool
+    error_type: ErrorType | None
+    error_message: Text | None
+
+
+class DatasetRun(Strict):
+    """``lakehouse_state.dataset_runs``. In Gold, ``source_id`` is the model's schema."""
+
+    run_label: Name
+    layer: Layer
+    source_id: Name
+    dataset: Name
+    status: Literal["ran", "failed"]
+    mode: Name
+    objects_read: Count | None
+    rows_read: Count | None
+    rows_written: Count | None
+    table_rows: Count | None
+    seconds: Seconds
+    recorded_at: AwareDatetime
+
+
+class ExtractCoverage(Strict):
+    """``ingestion_state.extract_coverage``: one landed window of one dataset."""
+
+    source_id: Name
+    dataset: Name
+    execution_id: Name
+    frequency: Literal["daily", "weekly", "manual"]
+    window_start: AwareDatetime
+    window_end: AwareDatetime
+    dag_id: Name | None
+    airflow_run_id: Name | None
+    row_count: Count
+    recorded_at: AwareDatetime
+
+
+class TelemetryLanding(Strict):
+    """``lakehouse_state.telemetry_landing``: what the stream wrote in one hour."""
+
+    hour_start: AwareDatetime
+    dataset: Name
+    snapshots: Count
+    rows_added: Count
+    files_added: Count
+    bytes_added: Count
+    last_snapshot_id: int | None
+    recorded_at: AwareDatetime
+
+
+class TelemetryOffsets(Strict):
+    """``lakehouse_state.telemetry_offsets``: how far the consumer was behind."""
+
+    observed_at: AwareDatetime
+    dataset: Name
+    kafka_partition: Count
+    committed_end: int | None
+    broker_latest: int | None
+    lag: int | None
+    batch_id: int | None
+    progress_at: AwareDatetime | None
+
+
+class ManifestNode(Strict):
+    """A dbt node. Never its SQL, comments or description."""
+
+    unique_id: Name
+    name: Name
+    schema_name: Annotated[Name | None, Field(alias="schema")]
+    resource_type: Name
+    depends_on: tuple[Name, ...]
+    columns: tuple[Name, ...]
+
+
+class LineageEvent(Strict):
+    """A short form of an OpenLineage event (ODP-57, not built yet)."""
+
+    event_type: Literal["START", "RUNNING", "COMPLETE", "ABORT", "FAIL", "OTHER"]
+    event_time: AwareDatetime
+    dag_id: Name | None
+    run_id: Name | None
+    step: Name | None
+    # Tables as in Trino, and files at the start of the chain.
+    inputs: tuple[Name, ...]
+    outputs: tuple[Name, ...]
+    error_type: ErrorType | None
+    message: Text | None
+
+
+class FindingCount(Strict):
+    """How many findings, never which: a business key is a row value."""
+
+    check: Name
+    reason: Name
+    table: Name
+    # Some finding tables have no date.
+    date: dt.date | None
+    count: Count
+
+
+RECORDS: Mapping[str, type[Strict]] = {
+    "airflow_runs": AirflowRun,
+    "airflow_tasks": AirflowTask,
+    "logs": LogFile,
+    "step_runs": StepRun,
+    "dataset_runs": DatasetRun,
+    "extract_coverage": ExtractCoverage,
+    "telemetry_landing": TelemetryLanding,
+    "telemetry_offsets": TelemetryOffsets,
+    "manifest_nodes": ManifestNode,
+    "lineage": LineageEvent,
+    "finding_counts": FindingCount,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    """A loaded incident. An evidence id is the file and the line, from 1."""
+
+    info: IncidentInfo
+    airflow_runs: Sequence[AirflowRun]
+    airflow_tasks: Sequence[AirflowTask]
+    logs: Sequence[LogFile]
+    step_runs: Sequence[StepRun]
+    dataset_runs: Sequence[DatasetRun]
+    extract_coverage: Sequence[ExtractCoverage]
+    telemetry_landing: Sequence[TelemetryLanding]
+    telemetry_offsets: Sequence[TelemetryOffsets]
+    manifest_nodes: Sequence[ManifestNode]
+    lineage: Sequence[LineageEvent]
+    finding_counts: Sequence[FindingCount]
+    log_lines: Mapping[str, Sequence[str]]
+
+    def has(self, evidence_id: str) -> bool:
+        """Whether the id names a line that is in this recording."""
+        match = re.fullmatch(
+            r"(?:logs/(?P<log>[^:]+)|(?P<file>[a-z_]+)):([1-9][0-9]{0,8})", evidence_id
+        )
+        if match is None:
+            return False
+        if log := match["log"]:
+            lines: Sequence[object] = self.log_lines.get(log, ())
+        else:
+            lines = getattr(self, match["file"]) if match["file"] in RECORDS else ()
+        return int(match[3]) <= len(lines)
+
+
+def load_evidence(root: Path, incident_id: str) -> Evidence:
+    """Load ``<root>/<incident_id>/evidence/`` and nothing beside it.
+
+    An empty file means "there was nothing"; a missing one is an error.
+    """
+    check_incident_id(incident_id)
+    folder = root / incident_id / "evidence"
+    where = f"{incident_id}/evidence"
+    _check_folder(folder.parent, incident_id)
+    _check_folder(folder, where)
+
+    allowed = {"incident.json", "logs", *(f"{name}.jsonl" for name in RECORDS)}
+    if extra := sorted(p.name for p in folder.iterdir() if p.name not in allowed):
+        raise FormatError(f"{where}/{extra[0]}: is not an evidence file")
+
+    info = parse(
+        IncidentInfo,
+        read_text(folder / "incident.json", f"{where}/incident.json"),
+        f"{where}/incident.json",
+    )
+    if info.incident_id != incident_id:
+        raise FormatError(f"{where}/incident.json: incident_id: is not the name of the folder")
+
+    records = {}
+    for name, model in RECORDS.items():
+        file = f"{where}/{name}.jsonl"
+        lines = lines_of(read_text(folder / f"{name}.jsonl", file))
+        records[name] = tuple(
+            parse(model, line, f"{file} line {n}") for n, line in enumerate(lines, start=1)
+        )
+    return Evidence(info=info, log_lines=_load_logs(folder, where, records["logs"]), **records)
+
+
+def _load_logs(folder: Path, where: str, index: Sequence[LogFile]) -> dict[str, tuple[str, ...]]:
+    logs: dict[str, tuple[str, ...]] = {}
+    for n, log in enumerate(index, start=1):
+        if log.name in logs:
+            raise FormatError(f"{where}/logs.jsonl line {n}: name: is used twice")
+        _check_folder(folder / "logs", f"{where}/logs")
+        file = f"{log.name}.log"
+        logs[log.name] = tuple(lines_of(read_text(folder / "logs" / file, f"{where}/logs/{file}")))
+        if len(logs[log.name]) > log.total_lines:
+            raise FormatError(f"{where}/logs.jsonl line {n}: total_lines: the file has more lines")
+    # Git keeps no empty folder, so without logs it may be absent.
+    if (folder / "logs").is_dir():
+        known = {f"{name}.log" for name in logs}
+        if extra := sorted(p.name for p in (folder / "logs").iterdir() if p.name not in known):
+            raise FormatError(f"{where}/logs/{extra[0]}: is not in logs.jsonl")
+    return logs
+
+
+def _check_folder(folder: Path, where: str) -> None:
+    if folder.is_symlink():
+        raise FormatError(f"{where}: is a link")
+    if not folder.is_dir():
+        raise FormatError(f"{where}: is missing")

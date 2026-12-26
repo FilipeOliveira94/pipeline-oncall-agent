@@ -1,0 +1,1 @@
+{"check": "contract_violation", "reason": "patrol_id_missing", "table": "bioguardia_ops.patrol_track_points", "date": null, "count": 3}

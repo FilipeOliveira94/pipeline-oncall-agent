@@ -1,0 +1,12 @@
+{
+  "incident_id": "INC-0002",
+  "facts": [
+    {
+      "fact": "The refresh was skipped because no new file had arrived",
+      "evidence_ids": [
+        "logs/bronze-1:1",
+        "step_runs:1"
+      ]
+    }
+  ]
+}

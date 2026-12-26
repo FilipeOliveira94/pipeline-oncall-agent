@@ -1,0 +1,2 @@
+{"dag_id": "ingest_bioguardia_ops", "run_id": "scheduled__2026-12-20T03:00:00+00:00", "state": "success", "logical_date": "2026-12-19T03:00:00Z", "data_interval_start": "2026-12-19T03:00:00Z", "data_interval_end": "2026-12-20T03:00:00Z", "start_date": "2026-12-20T05:00:05Z", "end_date": "2026-12-20T05:19:30Z"}
+{"dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "state": "failed", "logical_date": null, "data_interval_start": null, "data_interval_end": null, "start_date": "2026-12-20T05:20:00Z", "end_date": "2026-12-20T05:43:20Z"}

@@ -1,0 +1,2 @@
+{"name": "bronze-1", "source": {"kind": "task", "dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "bronze", "try_number": 1}, "total_lines": 2}
+{"name": "telemetry-bronze-10", "source": {"kind": "service", "service": "telemetry-bronze", "started_at": "2026-12-18T08:00:00Z"}, "total_lines": 1}

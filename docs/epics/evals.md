@@ -23,6 +23,12 @@ All of 2026-12-26, approved by Filipe with the plan of the repository setup PR.
 - **The harness starts from `governed-metrics-mcp`** (`evals/harness/`, commit `e1dbbde`), copied with the source noted. Two users with different answer forms do not justify a shared package yet.
 - **$60 is a hard ceiling for v0.1, not a target:** $5 dry runs, $35 development, $20 final run. Spending is reported to Filipe after each stage, and raising any limit is Filipe's decision. Before tuning starts, its issue proposes the cheapest design that still answers the question.
 
+With the plan of POA-4, also approved by Filipe on 2026-12-26 ([incident format](../incident-format.md)):
+
+- **The object at fault is what has to be fixed:** the table for data problems (for an open check, the table whose check is open), the service for outages, refused logins and the stream, the task for a late drop and for a lack of memory or disk. A failed task is easy to read from the log, so accepting it for a data problem would raise the score.
+- **One fact may have several accepted evidence ids,** such as the failure line in the log and its `step_runs` row. Recall counts facts and precision counts ids. This gives more generous numbers than a flat list, and the report says so.
+- **The causes have tie-breaks,** because two can fit. They are in `causes.py` and go into the agent's prompt with the list.
+
 ## Cost estimate
 
 Worked out on 2026-12-26 from the [official prices](https://platform.claude.com/docs/en/about-claude/pricing) and the heaviest conversation of the `governed-metrics-mcp` dry run (7 requests, 45,853 tokens written to the cache, 149,721 read from it, 6,520 output). It assumes that an incident looks like that conversation, and that a baseline run has 12,000 input and 2,000 output tokens. It can be off by a factor of two.

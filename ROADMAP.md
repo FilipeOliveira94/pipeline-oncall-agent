@@ -16,7 +16,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 
 | ID | Title | Epic | Type | Milestone | Expected/Seen Risk | Expected/Seen Size | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [POA-4](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/4) | Incident format, answer form and cause list | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
+| [POA-4](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/4) | Incident format, answer form and cause list | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Md/- | Planned |
 | [POA-5](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/5) | Allowlist gate with a canary for the answer key | evals | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-6](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/6) | Incident catalogue, answers and the kept-aside split | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-7](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/7) | Model client with key, spending limit and cost | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
