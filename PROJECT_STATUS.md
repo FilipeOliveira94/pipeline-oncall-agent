@@ -1,0 +1,35 @@
+# Project status
+
+Current state only; no history (that is in PRs, release notes and `docs/history/`). Updated by the PR that changes the state.
+
+## Now
+
+- **Open milestones:** [v0.1.0 Cited diagnosis with measured accuracy](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/1) (current), [v0.2.0 Document index with a quality gate](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/2), [v0.3.0 Draft fixes for known causes](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/3).
+- **Live:** nothing yet. The repository has its rules, CI and an empty package.
+- **Can start now, without the platform:** POA-4 to POA-12, in the order of their dependencies.
+- **Need a running Open Data Platform stack:** POA-13 and POA-14.
+- **Spending:** $0 of the $60 ceiling for v0.1.
+
+## Waiting on the Open Data Platform
+
+| ODP issue | Needed by |
+| --- | --- |
+| ODP-54, structured logs | POA-18, POA-19, POA-20 |
+| ODP-57, OpenLineage (after ODP-54) | POA-15, POA-18, POA-19 |
+| ODP-217, runbooks | POA-16 |
+| ODP-218, read-only access (after ODP-54 and 57) | POA-17 |
+
+## Health
+
+| Area | State | Note |
+| --- | --- | --- |
+| CI | set up | lint, format, secret scan, tests; no model, key or platform |
+| Deploy | none | runs locally |
+
+## Waiting on Filipe
+
+- Nothing now. The model API key is asked for when POA-11 needs its first paid run.
+
+## Known limits
+
+- One Open Data Platform stack runs at a time, so recording incidents waits its turn.
