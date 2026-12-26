@@ -81,7 +81,7 @@ ODP-55, 56 and 59 (metrics, dashboards, alerts) are not needed here.
 ## Known limits
 
 - Most failures are planted or injected. The report separates them from real ones and shows every wrong diagnosis.
-- Incidents and expected causes are fixed before the agent is tuned. Development ones are committed; for the 12 kept aside, only their hashes are, until the final run. The hashes prove that nothing changed, not that nobody could guess a cause.
+- Incidents and expected causes are fixed before the agent is tuned. Development ones are committed; for the 12 kept aside, only their hashes are, until the final run. The hashes prove that nothing changed. They do not hide the causes, which can be worked out from the public list of scenarios.
 - The platform is public, so a model trained later could have read about its planted defects. Reports name the model and the date.
 - It has no production users; nothing published claims otherwise.
 
