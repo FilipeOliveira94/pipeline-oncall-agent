@@ -8,15 +8,25 @@ enough to tell whether a cited id exists.
 import datetime as dt
 import hashlib
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, field_validator, model_validator
+from pydantic import Field, JsonValue, ValidationError, field_validator, model_validator
 
 from evals.expected import ExpectedAnswer, SupportingFact, load_answer_key
 from pipeline_oncall_agent.causes import Cause
 from pipeline_oncall_agent.evidence import RECORDS, load_evidence
-from pipeline_oncall_agent.schema import FormatError, IncidentId, Strict, Text, parse, read_text
+from pipeline_oncall_agent.schema import (
+    FormatError,
+    IncidentId,
+    Strict,
+    Text,
+    check_folder,
+    check_incident_id,
+    parse,
+    read_text,
+)
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Origin = Literal["planted", "injected", "real", "normal"]
@@ -56,6 +66,16 @@ class Changes(Strict):
 
     incident_id: IncidentId
     changes: Annotated[tuple[Change, ...], Field(min_length=1)]
+
+
+class About(Strict):
+    """`evals/answers/<id>/about.json`: what the recorder knows beside the right answer."""
+
+    incident_id: IncidentId
+    question: Text
+    origin: Origin
+    # As measured on the recording. Null for a healthy run.
+    difficulty: Difficulty | None
 
 
 class SetEntry(Strict):
@@ -111,6 +131,33 @@ class IncidentSet(Strict):
 
 def set_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def build_set(ids: Iterable[str], incidents: Path, answers: Path) -> IncidentSet:
+    """The set of these incidents. An error names the file and the field, never the value."""
+    return IncidentSet(incidents=tuple(_entry(i, incidents, answers) for i in sorted(set(ids))))
+
+
+def _entry(incident_id: str, incidents: Path, answers: Path) -> SetEntry:
+    about = load_about(answers, incident_id)
+    try:
+        return build_entry(
+            incident_id, about.question, about.origin, about.difficulty, incidents, answers
+        )
+    except ValidationError as error:
+        problems = [e["msg"] for e in error.errors(include_input=False, include_url=False)]
+    # Outside the except block, as in `parse`: the original error knows the values.
+    raise FormatError(f"{incident_id}: {'; '.join(problems)}")
+
+
+def load_about(answers: Path, incident_id: str) -> About:
+    check_incident_id(incident_id)
+    check_folder(answers / incident_id, incident_id)
+    where = f"{incident_id}/about.json"
+    about = parse(About, read_text(answers / incident_id / "about.json", where), where)
+    if about.incident_id != incident_id:
+        raise FormatError(f"{where}: incident_id: is not the name of the folder")
+    return about
 
 
 def build_entry(

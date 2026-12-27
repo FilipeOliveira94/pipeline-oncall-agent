@@ -27,6 +27,7 @@ incidents/INC-3fa2/evidence/            what the agent may read
   manifest_nodes.jsonl  lineage.jsonl  finding_counts.jsonl
 evals/answers/INC-3fa2/expected.json    cause, object at fault, affected tables
 evals/answers/INC-3fa2/supporting.json  the facts that prove it, each with its evidence ids
+evals/answers/INC-3fa2/about.json       question, origin and measured difficulty
 evals/answers/INC-3fa2/changes.json     why an answer changed, only when one did
 ```
 
@@ -37,8 +38,10 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - The incident id says nothing about the incident, and is the name of the folder.
 - An evidence id is the file and the line: `step_runs:3`, `logs/dbt_build-1:4`. Live mode uses the same `<source>:<key>` shape.
 - An empty file means that there was nothing. A missing file is an error, and so is an unknown file or field. A link is refused.
+- A service start can have several log files, such as one per hour. They stand in `logs.jsonl` in the order of time, and are read as one log.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
+- `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
 - `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
 ## The object at fault
@@ -201,7 +204,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 
 ## Settled and open fields
 
-Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch at `eef9e5e` and the issues of v0.5.0.
+Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch at `eef9e5e` and the issues of v0.5.0. The rows about logs were checked again on 2026-12-27, on `main` at `e8713e2`, with ODP-54 merged.
 
 | Evidence | State | Detail |
 | --- | --- | --- |
@@ -209,10 +212,10 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | `dataset_runs`, `extract_coverage`, `telemetry_landing`, `telemetry_offsets`, `step_runs` without the fields below | Settled | A `step_runs` row does not name its DAG or source |
 | `manifest_nodes` | Settled | `manifest_nodes()` in [`gate.py`](../src/pipeline_oncall_agent/gate.py) takes these fields from the raw manifest and drops the rest |
 | `finding_counts` | Settled | `check` is the finding table's `check_name`, or its `issue_class` where it has none. `table` is its `source_dataset`. Some tables have no date |
-| `run_label` | Settled once ODP-54 merges | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
+| `run_label` | Settled | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
-| The failure line | May change | It is log text here. POA-9 parses it |
-| The stream service's log | May change | ODP-220, not built: one file per hour, by service start |
+| The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |
+| The stream service's log | May change | ODP-220, not built: one file per hour, by service start. Check when it is: how the start and the hour are written in the key, and the time at the start of each line |
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
 | Runbook ids | Open | ODP-217. Its five headings are fixed, and only those are checked |
 
