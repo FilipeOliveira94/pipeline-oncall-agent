@@ -10,6 +10,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 | Answer key and its loader | [`expected.py`](../evals/expected.py) |
 | Changes to an answer, and the set that a run is scored with | [`incident_set.py`](../evals/incident_set.py) |
 | Catalogue entry, before anything is recorded | [`catalogue.py`](../evals/catalogue.py) |
+| The settings of each failure | [`settings.py`](../evals/settings.py) |
 | Kept-aside split: draw, check, correct | [`split.py`](../evals/split.py) |
 
 ## Files
@@ -122,6 +123,51 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 | 19 | The stream consumer is stopped | `stream_stopped` | easy |
 | 20 | The consumer was down for longer than Kafka keeps events | `stream_data_expired` | hard |
 | 21 to 24 | A normal day; version 2 replaces version 1; `devices` schema 2; records quarantined as the contract says | `healthy` | - |
+
+### The settings of each failure
+
+What `settings.parameters` holds. The contract is code, in [`settings.py`](../evals/settings.py), and covers all 20 failures in the same way. It was written from the public entries, the list above and the platform's code, so it says nothing about the kept-aside half. The entry of a failure has every setting of its scenario and no other, and an `export_date`. Healthy runs are not in the contract, because nothing is done to them.
+
+| Scenario | Settings |
+| --- | --- |
+| 1, 2, 8 | `table` |
+| 3, 4 | `source`, `hours_past_the_deadline` |
+| 5 | `corrected_date`, `table`, `extra_column` |
+| 6 | `table`, `column`, `new_type`, `schema`, `model`, and `model_column` when the mart has another name for the column |
+| 7 | `corrected_date`, `table`, `records_missing` |
+| 9 | `source` |
+| 10, 13 | `hours_down` |
+| 11 | `hours_down`, `heap_mb` |
+| 12 | `task`, `full` |
+| 14 | `rotated_after_task` |
+| 15, 16 | `schema`, `model`, `source_table`, `change`, `good_builds_before` |
+| 17 | `layer`, `table`, `rows_removed`, and optionally `other_source`, `other_mart` |
+| 18 | `layer`, `table`, `rows_repeated`, and optionally `other_source`, `other_mart` |
+| 19 | `stopped_hours`, `signal` |
+| 20 | `stopped_hours`, `retention_hours` |
+
+| Setting | Form |
+| --- | --- |
+| `table`, `source_table` | A table of a BioGuardia source, without schema or source: `planting_lots`. In scenario 8, `species` or `zones`, the two that other tables refer to |
+| `column`, `model_column`, `extra_column` | A column name. `extra_column` is the one that no contract declares |
+| `source` | The source whose drop or landing it is: `bioguardia_ops` or `bioguardia_finance` |
+| `corrected_date` | The day that version 2 corrects, 1 to 7 days before `export_date`: `2026-12-14` |
+| `records_missing`, `rows_removed`, `rows_repeated` | A number, at least 1. `records_missing` is how many fewer records the file has than the manifest declares |
+| `hours_past_the_deadline`, `hours_down`, `stopped_hours`, `retention_hours` | Whole hours, 1 to 336. `hours_down` is how long the service at fault stays down or refused. `retention_hours` is how long Kafka keeps events, and less than `stopped_hours` |
+| `heap_mb` | The memory that the stream's Java process gets, 64 to 2048 |
+| `new_type` | A type of the platform's contracts: `string`, `integer`. For a decimal, with precision and scale: `decimal(12,2)` |
+| `schema`, `model` | A Gold schema and a dbt model in it |
+| `change` | `<old text> => <new text>`, with one ` => `. The old text is in the model's SQL exactly once |
+| `good_builds_before` | How many good Gold builds come before the change, at least 1 |
+| `task`, `rotated_after_task` | `<dag_id>.<task_id>` |
+| `full` | `work volume` |
+| `layer` | `bronze` in scenario 17, `silver` in 18 |
+| `other_source`, `other_mart` | Another source, and a mart of it (`<schema>.<table>`), that the open check holds back too. Both or neither |
+| `signal` | `SIGTERM` or `SIGKILL` |
+
+A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
+
+`uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
 ### The kept-aside half
 

@@ -44,6 +44,10 @@ With the plan of POA-5, also approved by Filipe on 2026-12-26:
 - **The agent may count the findings of all eight BioGuardia finding tables,** `fct_bioguardia_watershed_findings` included, whose name the grant pattern of ODP-218 misses.
 - **The gate has no off switch in `src/`.** "Gate off" is a class in `tests/`, which shows that the canary test can fail.
 
+With the plan of POA-13, approved by Filipe on 2026-12-27:
+
+- **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure), POA-36). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
+
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 
 - **"9 of 12" counts only answers with the right cause and object.** The right cause alone scores 0.5 and has a column of its own.
