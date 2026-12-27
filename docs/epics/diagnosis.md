@@ -68,6 +68,7 @@ The review of the finished code found these as well. They are not in the list th
 | A landline without its area code (`3234-5678`) or without brackets (`99 3234 5678`, `99-3234-5678`), and a mobile number in an odd grouping (`91234 5678`) | It looks like a range or two counts |
 | A CNPJ of 14 digits without punctuation, unless `cnpj=` or `cnpj:` stands before it | It looks like a date and time |
 | A label in another spelling (`fullName=Maria Souza`, `<full_name>`, `full_name%3D`) | The platform writes its column names as they are |
+| A name after a column name with only a space or a word between them (`full_name Maria Souza`, `offender_name is Maria Souza`) | Most words after a column name in an error are not values, as in `full_name cannot be resolved` |
 | A business key in lower case or without its hyphen (`stf-0000123`, `STF_0000123`) | File names, run ids and Spark's error codes look the same |
 | A coordinate in degrees and minutes | The platform does not write any |
 | A CPF with only spaces and no `cpf` before it (`111 444 777 35`) | It looks like a row of counts |
