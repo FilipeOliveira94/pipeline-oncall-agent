@@ -37,6 +37,13 @@ With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios
 - **When a contract type changes and nothing is rebuilt, the object is the Gold mart whose type test fails.** It is the first table where the problem shows.
 - **A rejected drop has the cause of its rejection, also when the landing succeeds.** The new tie-break in `causes.py` says so. Without it, "healthy" could be a right answer to a corrected export that never landed.
 
+With the plan of POA-5, also approved by Filipe on 2026-12-26:
+
+- **The gate names what is allowed and has no list of what is forbidden.** The names are in `gate.py`, and a source that does not exist yet (the Airflow API paths, the stream log and lineage buckets) is refused until its collector adds it.
+- **POA-9 and POA-15 may add names for sources that `AGENTS.md` already lists,** each with its place in the canary test. Both are Hi risk for that reason.
+- **The agent may count the findings of all eight BioGuardia finding tables,** `fct_bioguardia_watershed_findings` included, whose name the grant pattern of ODP-218 misses.
+- **The gate has no off switch in `src/`.** "Gate off" is a class in `tests/`, which shows that the canary test can fail.
+
 ## Cost estimate
 
 Worked out on 2026-12-26 from the [official prices](https://platform.claude.com/docs/en/about-claude/pricing) and the heaviest conversation of the `governed-metrics-mcp` dry run (7 requests, 45,853 tokens written to the cache, 149,721 read from it, 6,520 output). It assumes that an incident looks like that conversation, and that a baseline run has 12,000 input and 2,000 output tokens. It can be off by a factor of two.

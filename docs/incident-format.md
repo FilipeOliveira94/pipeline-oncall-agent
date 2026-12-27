@@ -107,7 +107,7 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | --- | --- | --- |
 | Airflow runs and tasks | Settled | A run is `dag_id` and `run_id`, because run ids repeat between DAGs |
 | `dataset_runs`, `extract_coverage`, `telemetry_landing`, `telemetry_offsets`, `step_runs` without the fields below | Settled | A `step_runs` row does not name its DAG or source |
-| `manifest_nodes` | Settled | The agent may read the schema name once POA-5 adds it to the allowlist |
+| `manifest_nodes` | Settled | `manifest_nodes()` in [`gate.py`](../src/pipeline_oncall_agent/gate.py) takes these fields from the raw manifest and drops the rest |
 | `finding_counts` | Settled | `check` is the finding table's `check_name`, or its `issue_class` where it has none. `table` is its `source_dataset`. Some tables have no date |
 | `run_label` | Settled once ODP-54 merges | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
