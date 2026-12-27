@@ -179,6 +179,13 @@ def test_evidence_and_the_two_overlaps(text) -> None:
     ]
 
 
+def test_a_repetition_that_cites_nothing_leaves_no_mean_precision(tmp_path) -> None:
+    run = add_run(build_repo(tmp_path), "one", {"agent": ["R" * 12, "U" * 12]})
+    found = rows(section(report(run), "Evidence and affected tables"), "Agent")
+    assert [row[2] for row in found] == ["12 of 12 (100%)", "0 of 0", "-", "-"]
+    assert [row[1] for row in found] == ["12 of 22 (55%)", "0 of 22 (0%)", "27%", "0 of 22 (0%)"]
+
+
 def test_two_arms_differ_only_when_the_sign_test_says_so(text) -> None:
     found = section(text, "Do the arms differ?")
     assert rows(found, "Agent", "Model baseline") == [

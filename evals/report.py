@@ -299,9 +299,10 @@ class _Report:
             for n, measures in enumerate(each, start=1):
                 rows.append([_ARMS[arm], f"Repetition {n}", *(shown for shown, _ in measures)])
             if len(each) > 1:
-                # A rate can have no value, as when nothing was cited.
+                # A repetition that cited nothing has no precision, so then there is no mean.
                 columns = [
-                    [m for m in column if m[1] is not None] for column in zip(*each, strict=True)
+                    [] if any(value is None for _, value in column) else column
+                    for column in zip(*each, strict=True)
                 ]
                 rates, returns = columns[:4], columns[4:]
                 means = [_rate(_mean([v for _, v in c]) if c else None) for c in rates]

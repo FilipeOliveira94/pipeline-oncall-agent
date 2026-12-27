@@ -100,6 +100,12 @@ def test_a_set_that_is_a_part_of_the_half_gets_no_report(repo, capsys) -> None:
     assert "not the 12 incidents of the development stage" in refused(run, capsys)
 
 
+def test_a_half_that_lacks_an_incident_gets_no_report(repo, capsys) -> None:
+    (repo / f"evals/incidents/{FIRST}.json").unlink()
+    run = add_run(repo, "one", {"agent": ["R" * 11]}, IDS[1:])
+    assert "not the 12 incidents of the development stage" in refused(run, capsys)
+
+
 def test_all_problems_are_named_at_once(repo, capsys) -> None:
     run = add_run(repo, "one", stage="dry", uncommitted_changes=True)
     spent(run, "1")
@@ -204,6 +210,27 @@ def test_an_answer_that_changed_and_came_back_is_listed(repo) -> None:
     assert "second" not in report(first).split("## Changed answers")[1].split("## ")[0]
 
 
+def test_the_reason_for_going_back_does_not_cover_a_later_change(repo, capsys) -> None:
+    """A, B, A again, and then C without a reason: the first and the third run both had A."""
+    first = f"What happened in {FIRST}?"
+    add_run(repo, "a", started_at="2026-12-24T12:00:00Z")
+    give_reason(repo, FIRST, edit_answer(repo, "question", "B?"), "To B")
+    add_run(repo, "b", started_at="2026-12-25T12:00:00Z")
+    give_reason(repo, FIRST, edit_answer(repo, "question", first), "Back to A")
+    third = add_run(repo, "a-again", started_at="2026-12-26T12:00:00Z")
+    report(third)
+    shutil.rmtree(repo / "evals/reports")
+    before = edit_answer(repo, "question", "C?")
+    missing = f"{FIRST}: question: changed since run a-again"
+    assert missing in refused(third, capsys)
+    new = add_run(repo, "c")
+    assert missing in refused(new, capsys)
+    give_reason(repo, FIRST, before, "To C")
+    rows = [line for line in report(new).splitlines() if "| question |" in line]
+    seen = [row.rsplit("|", 2)[1].strip() for row in rows]
+    assert seen == ["a", "a, b", "a, b, a-again"]
+
+
 def test_the_order_of_a_list_is_no_change(repo) -> None:
     run = add_run(repo, "one")
     answers = repo / "evals/answers" / FIRST
@@ -224,6 +251,10 @@ def test_a_reason_that_a_run_had_cannot_go_away(repo, capsys) -> None:
 def test_another_recording_of_an_incident_is_listed(repo) -> None:
     run = add_run(repo, "one")
     assert "another recording" not in report(run)
+    text = (run / "incidents.json").read_text().replace('"step_runs": 3', '"step_runs": 999', 1)
+    (run / "incidents.json").write_text(text)
+    change(run / "run.json", lambda info: info.update(incident_set_sha256=set_hash(text)))
+    assert f"another recording of {FIRST}" in report(run)
     log = repo / "incidents" / FIRST / "evidence/logs/dbt_build-1.log"
     log.write_text(log.read_text().replace("\n", " \n", 1))
     assert f"Run one used another recording of {FIRST} than the one in the repo." in report(run)

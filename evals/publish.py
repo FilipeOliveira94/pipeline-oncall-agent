@@ -17,6 +17,8 @@ from evals.split import Correction, KeptAside
 from pipeline_oncall_agent.model.limits import Stage
 from pipeline_oncall_agent.schema import FormatError, parse, read_text
 
+HALF = 12
+
 
 class NoReport(RuntimeError):
     """Why a run gets no report. Safe to print: ids, names of fields and amounts."""
@@ -100,7 +102,7 @@ def check(run: Run, repo: Repo) -> Surroundings:
             (other.info.id, i)
             for other in [*earlier, run]
             for i in other.info.incidents
-            if i in now and other.incidents[i].evidence_sha256 != now[i].evidence_sha256
+            if i in now and _recording(other.incidents[i]) != _recording(now[i])
         ),
         corrections=kept_aside.corrections if kept_aside.hashes.keys() & now.keys() else None,
         others=tuple(others),
@@ -115,8 +117,8 @@ def _problems(run: Run, repo: Repo) -> list[str]:
     info, problems = run.info, []
     if info.stage is Stage.DRY:
         problems.append("it is a dry run")
-    elif set(run.incidents) != repo.half(info.stage):
-        problems.append(f"its set is not the 12 incidents of the {info.stage} stage")
+    elif set(run.incidents) != repo.half(info.stage) or len(run.incidents) != HALF:
+        problems.append(f"its set is not the {HALF} incidents of the {info.stage} stage")
     if set(info.incidents) != set(run.incidents):
         problems.append("it did not ask every incident of its set")
     if run.missing:
@@ -197,11 +199,14 @@ def _versions(entry: SetEntry) -> list[dict[str, Any]]:
 
 
 def _version_of(copy: SetEntry, versions: Sequence[dict[str, Any]]) -> int | None:
-    """An answer can come back to what it was, so the changes that the copy lists count first."""
+    """Never before the changes that the copy lists: an answer can come back to what it was, and
+    the reason for that would then cover a later change without one."""
     scored, listed = _scored(copy), len(copy.changes)
-    if versions[listed] == scored:
-        return listed
-    return versions.index(scored) if scored in versions else None
+    return versions.index(scored, listed) if scored in versions[listed:] else None
+
+
+def _recording(entry: SetEntry) -> tuple[str, dict[str, int]]:
+    return entry.evidence_sha256, entry.evidence_lines
 
 
 def _scored(entry: SetEntry) -> dict[str, Any]:
