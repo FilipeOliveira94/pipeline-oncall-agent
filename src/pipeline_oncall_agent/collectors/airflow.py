@@ -109,7 +109,7 @@ class AirflowApi:
         url = f"{self.address}/{quote(name, safe='/~')}"
         try:
             return self._client.request(method, url, **options)
-        except httpx2.HTTPError:
+        except (httpx2.HTTPError, httpx2.InvalidURL):
             pass
         # Outside the except block: the original error, which has the request, is not chained.
         raise SourceError("Airflow: does not answer")

@@ -202,6 +202,7 @@ DOWN = "http://CANARY-address"
         (ASK_AIRFLOW, PLANTED, "Airflow: the answer is not JSON", 1),
         (ASK_AIRFLOW, "{}", "Airflow: the answer to the login has an unknown form", 1),
         (ASK_AIRFLOW, httpx2.ConnectError(DOWN), "Airflow: does not answer", 1),
+        (ASK_AIRFLOW, httpx2.InvalidURL(DOWN), "Airflow: does not answer", 1),
         (ASK_LIST, f"<html><p>{PLANTED}</p></html>", "MinIO: the answer has an unknown form", 1),
         (ASK_LIST, f"<html>{PLANTED}", "MinIO: returned an error", 3),
         (ASK_MINIO, (403, "AccessDenied"), "MinIO: refused the login or the read", 1),
@@ -247,6 +248,7 @@ def test_an_answer_in_another_form_names_the_field(platform, change, error: str)
     with pytest.raises(FormatError, match=error) as raised:
         Collectors(platform.live(gate())).list_runs()
     assert PLANTED not in str(raised.value)
+    assert raised.value.__cause__ is raised.value.__context__ is None
 
 
 def test_no_planted_field_and_no_password_comes_out(platform: Platform) -> None:
