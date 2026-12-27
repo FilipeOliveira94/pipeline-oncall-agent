@@ -297,6 +297,7 @@ def test_refused_correction_changes_nothing(
             _, refusal = amend(drawn, capfd, target, settings__seed=seed)
             assert refusal == "failed: id, scenario, kind and seed cannot be corrected\n"
         assert amend(drawn, capfd, target, settings__parameters__tabel="x")[0] == 1
+        assert amend(drawn, capfd, target, settings__parameters={"tabel": "x"})[0] == 1
         assert amend(drawn, capfd, target, question="{unknown}?")[0] == 1
         assert amend(drawn, capfd, target, cause=MARKER)[0] == 1
         assert amend(drawn, capfd, target, facts__3={})[0] == 1

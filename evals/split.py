@@ -217,8 +217,8 @@ def _corrected(entry: Entry, changes: Mapping[str, Any]) -> Entry:
                 data["facts"][int(number) - 1] = value
             case "settings", ["parameters", parameter] if parameter in settings["parameters"]:
                 settings["parameters"][parameter] = value
-            case "settings", [field] if field in settings:
-                settings[field] = value
+            case "settings", ["export_date"]:
+                settings["export_date"] = value
             case field, [] if field in data:
                 data[field] = value
             case _:
