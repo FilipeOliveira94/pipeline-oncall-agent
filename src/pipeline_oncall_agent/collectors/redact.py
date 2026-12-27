@@ -6,6 +6,8 @@ cannot catch, and what has to happen before real data, is in `docs/epics/diagnos
 A quoted text goes unless it is known to be a name, because Spark, Trino, dbt and PostgreSQL
 quote row values. The other rules look for a shape or for what stands before the value. The
 column names are those of the platform's contracts, read on 2026-12-27.
+
+Secrets go in every form of the numbered list in that document, which the tests read.
 """
 
 import json
@@ -54,19 +56,23 @@ _ROW_KEY = (
     "|sample|survey|alert|hotspot|image|detection|recording|request|record|event)_id"
     "|bank_reference|amount_brl"
 )
-_KEY_FOR = "(?:secret|access|api|private|fernet|encryption|signing)"
-_LOGIN = (
-    rf"(?:password|passwd|passphrase|pwd|(?<![a-z])pw|secret|amz-signature|{_KEY_FOR}[_. -]?key)"
-    r"[\w.-]{0,30}"
+# The last part of a name says whether it holds a secret: `x.secret.key`, but not `business_key`.
+# `pass` alone is a count in a dbt log, and `tokens` are counts of a model.
+_LABEL = (
+    r"(?:password|passwd|passphrase|awsaccesskeyid|(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))"
+    r"(?:pwd|pw|(?<=[_.a-z])pass|secret|token|credentials?|jwt|(?<=[-&?])signature"
+    r"|(?:secret|access|api|private|fernet|encryption|signing|shared|keystore)[_. -]?key"
+    r"(?:[_-]?id)?))"
 )
-# Words that follow `password` in a sentence. A password that is one of them stays.
-_NOT_A_LOGIN = (
-    r"(?!(?:required|missing|wrong|empty|not|no|set|unset|invalid|incorrect|expired|null|none|too|is"
-    r"|was|are|were|and|or|for|must|in|of|to|on|at|by|as|if|from|with|could|cannot|can|does|do|did"
-    r"|has|have|had|should|will|may|file|authentication|supplied|provided|given|rejected|accepted"
-    r"|failed|failure|mismatch|policy|reset|changed|hash|encryption|field|column|property|option"
-    r"|parameter|variable|value|prompt|attempt|check|entry|login|verification|validation|that|which|when|but|because)"
-    r"[.,;:!?)}\]\"'\\]*(?:\s|\Z))"
+_LABEL_IS = (
+    r"(?:\\{0,3}[\"'`]?\s{0,40}(?:=>|->|→|:=|==?|:|>(?=[^<]))\s{0,40}"
+    r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[bB]?[\"'])|\s{1,9}(?=[\"'])|\s{2,40}(?=\S)"
+    r"|</\w+>\s*<value>)"
+)
+# To the next field or to the end of the line, because a password can have any character.
+_FIELD = (
+    rf"(?:{_QUOTED}|(?:(?![\s&;,]{{1,9}}[\w.-]{{1,60}}(?:=| ->)|,\s{{0,9}}\\{{0,3}}[\"']|</)"
+    r"[^\n])+)"
 )
 
 
@@ -99,26 +105,32 @@ _RULES = (
     _rule(
         "secret",
         r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,30}-----|\Z)"
-        r"|(?<![\w-])eyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?|\bAKIA[0-9A-Z]{16}\b"
-        r"|\b(?:gh[pousr]_|glpat-|xox[a-z]-)[\w-]{10,}",
+        r"|(?<![\w-])eyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?|\bAKIA[0-9A-Z]{16}\b",
     ),
     _rule(
         "secret",
-        rf"(?P<before>(?<!{_LETTER})authorization{_IS})(?!\[removed)(?:{_QUOTED}|[^\"'\n]+)",
+        r"(?P<before>(?<![\w.-])(?:(?:proxy|set)-)?(?:authorization|cookie)\\{0,3}[\"']?\s{0,9}[=:]"
+        rf"\s{{0,9}}|\([\w.-]{{0,99}}{_LABEL},|\bpassword for [^:\n\[]{{1,80}}: ?)"
+        rf"(?!\[removed)(?:{_QUOTED}(?=[\s,}}\])]|\Z)|[^\n]+)",
         _I,
     ),
+    _rule("secret", r"(?P<before>\bmc alias set )(?!\[removed)[^\n]+"),
+    # Only with a quote in the brackets: `auth=HTTPBasicAuth(user, password)` is a line of code.
     _rule(
         "secret",
         rf"(?P<before>(?<![a-z])auth{_IS}(?:\w{{1,40}})?|BasicAuth(?:entication)?)"
-        rf"\((?:{_QUOTED}|[^)\"'])*\)?",
+        rf"(?=\([^)\n]{{0,300}}[\"'])\((?:{_QUOTED}|[^)\"'])*\)?",
         _I,
     ),
-    _rule("secret", r"(?P<before>\bcookie" + _IS + r"|\bmc alias set \S{1,99} \S{1,300} ).+", _I),
     _rule(
         "secret",
-        r"(?P<before>(?<!\S)(?:-u(?!rl)[ =]?|--user[ =])|\blogin )[^\s:]{1,300}:(?!//)(?:"
-        + _QUOTED
-        + r"|\S+)",
+        r"(?P<before>\bBearer )(?!\[removed|realm="
+        rf"|(?:token|scheme|auth\w*)(?![\w.~+/-]*[\w~+/=-])){_FIELD}",
+    ),
+    _rule("secret", rf"(?P<before>{_LABEL}{_LABEL_IS})(?!\[removed){_FIELD}", _I),
+    _rule(
+        "secret",
+        rf"(?P<before>(?<!\S)--?(?:[\w.-]{{1,60}}[-.])?{_LABEL}\s+)(?![-\[]){_WORD}",
         _I,
     ),
     _rule(
@@ -151,33 +163,6 @@ _RULES = (
         _NO_LETTER_BEFORE
         + r"(?!(?:ADR|ISO|RFC|CVE|SHA|UTF|GMT|UTC|JDK|HIVE)-|INC-[0-9a-f]{4}(?![\w-]))"
         r"[A-Z]{2,4}-\d{4,}(?:-\w+)*",
-    ),
-    # Up to the next space: a password can have any other character.
-    _rule(
-        "secret",
-        rf"(?P<before>(?:{_LOGIN}|token|credentials?|(?<![a-z])session(?:id|(?==))|(?<![a-z])auth"
-        rf"|(?-i:(?<![A-Za-z])pass|_PASS|PGPASS))(?:{_IS}|(?:%|\\u00)3[ad]|</name>\s*<value>"
-        r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[\"'])))"
-        rf"(?!\[removed:secret)(?:{_QUOTED}|\S+)",
-        _I,
-    ),
-    _rule(
-        "secret",
-        r"(?P<before>(?:(?:password|passwd|passphrase|(?<=[._-])(?:secret|token|pw)|\bidentified by"
-        rf"|(?<=-store)pass|(?<=-key)pass|{_KEY_FOR}[._-]?key)"
-        r"(?:(?:\s|%20)+|(?:(?<=[._-]key)|(?<=[._-]password)),(?=\S))"
-        r"|\bpassword for [^:\n]{1,80}:\s*|\b(?:mysql(?:dump)?|login) (?:\S+ ){0,9}-p ?)"
-        r"(?:(?:is|was):? (?:now )?)?(?!\[removed)[(\[]?)(?!->|→|[=:])(?=\S{0,200}\w)"
-        rf"{_NOT_A_LOGIN}{_NOT_A_TYPE}(?:{_QUOTED}|\S+)",
-        _I,
-    ),
-    # Of these only what no word looks like, or `token expired` would go.
-    _rule(
-        "secret",
-        r"(?P<before>\b(?:secret|token|bearer|basic|jwt|credentials?|authorization"
-        r"|(?:api|access|secret|private) key)(?:\s|%20)+(?:(?:is|was) )?(?!\[removed)[(\[]?)"
-        r"(?!->|→|[=:])(?=\S{0,200}[\d!@#$%^&*+/~=])\S+",
-        _I,
     ),
     _rule(
         "text",

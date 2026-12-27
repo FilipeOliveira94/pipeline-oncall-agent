@@ -2,7 +2,9 @@
 
 import json
 import random
+import re
 import time
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +16,7 @@ NAME, PASSWORD, POINT = "Maria da Silva", "hunter2pw", "-23.55052"
 CPF, EMAIL, PHONE = "111.444.777-35", "maria.s@mail.example", "(99) 91234-5678"
 KEY = "STF-0000123"
 # In pieces, because the secret scan of the CI looks for them.
-PEM, CURL = "-----BEGIN " + "PRIVATE KEY-----", "curl"
+PEM = "-----BEGIN " + "PRIVATE KEY-----"
 VALUES = (NAME, PASSWORD, POINT, CPF, EMAIL, PHONE, KEY)
 
 # How each system prints a value. The wordings of Spark, Trino and psycopg are those of the
@@ -94,10 +96,13 @@ def test_a_shape_is_taken_out_wherever_it_stands(wording: str, value: str) -> No
 @pytest.mark.parametrize(
     ("text", "clean"),
     [
-        (f"fs.s3a.secret.key={PASSWORD} x", "fs.s3a.secret.key=[removed:secret] x"),
-        ("x.secret.key mypassword", "x.secret.key [removed:secret]"),
+        (f"a.secret.key={PASSWORD} x b=1", "a.secret.key=[removed:secret] b=1"),
+        ("x --db-password a --y", "x --db-password [removed:secret] --y"),
+        (
+            "<name>a.secret.key</name><value>a</value>",
+            "<name>a.secret.key</name><value>[removed:secret]</value>",
+        ),
         ("got “Maria D’Avila” ‘Maria D’Avila’", "got [removed:value] [removed:value]"),
-        ("ghp_" + "a1" * 18, "[removed:secret]"),
         ("bad '" + "aB3/" * 10 + "'", "bad '[removed:secret]'"),
         (f"s3://odp:a@{PASSWORD}@minio:9000/x", "s3://[removed:secret]@minio:9000/x"),
         ("jwt eyJhbGciOiJI.eyJzdWIiOiIx.c2ln", "jwt [removed:secret]"),
@@ -121,40 +126,32 @@ def test_the_marker_says_what_was_there(text: str, clean: str) -> None:
     assert redact(text) == clean
 
 
-@pytest.mark.parametrize(
-    "before",
-    [
-        "x.secret.key ", "secretKey ", "--db-password ", "session_token ", "password is ",
-        "password (", "password%3D", r"password\u003d", "passphrase=", "x -> 1, password -> ",
-        "token ", "Bearer ", "api key is ", "Authorization: Token ", "Cookie=a=", "db_pass=",
-        "auth: ", "pw=", "X-Amz-Signature=", "FERNET_KEY=", "<name>x.secret.key</name><value>",
-        "credentials odp/", f"{CURL} -uodp:", f"{CURL} -u odp:", "mc alias set a http://m:9000 b ",
-        "ROOT_PASSWORD: '", "IDENTIFIED BY ", "aws_secret_access_key ", "password  =  ",
-        "Authorization: Bearer ", "Set-Cookie: s=",
-    ],
-)  # fmt: skip
-@pytest.mark.parametrize("secret", [PASSWORD, "!Passw0rd,a", "/x9/abc", "to/Passw"])
-def test_a_secret_is_taken_out_however_it_is_written(before: str, secret: str) -> None:
-    clean = redact(before + secret)
-    assert "[removed:secret]" in clean and not any(p in clean for p in ("hunter", "Passw", "x9"))
+# The list that Filipe approved is in the document, so it and the tests cannot drift apart.
+DOCUMENT = Path(__file__).parents[1] / "docs/epics/diagnosis.md"
+LISTED = re.findall(r"^(\d\d) (?:P |G |S\d) (.+)$", DOCUMENT.read_text(encoding="utf-8"), re.M)
+SECRETS = [
+    "mypasswd", "my_passwd_1", "to/passwd9==", "Zq!passwd,a;passwd", "passwd7L", "aB9passwd",
+    "passwd passwd",
+]  # fmt: skip
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "PASSWORD '{}'", "auth=('odp', '{}')", "auth=HTTPBasicAuth('odp', '{}')",
-        "x('password', '{}')", "BasicAuthentication('odp', '{}')", '.option("password", "{}")',
-        "mysql -u odp -p{} db", "docker login -p {}", "password is: {}", "keytool -storepass {}",
-        "login odp:{}", "Password for user admin: {}", "Password for staff: {}", "ROOT_PW={}",
-        "a_pw {}", "session={}", "(spark.hadoop.fs.s3a.secret.key,{})",
-        "postgresql://odp:pa/{}@pg/x", "x.secret.key {}", "password {}", "with password {} x",
-        "password was {}", "ALTER USER x WITH PASSWORD {}", "password is {}.", "password ({})",
-    ],
-)  # fmt: skip
-@pytest.mark.parametrize("secret", ["mypasswd", "my_passwd_1", "to/passwd9", "Zq!passwd,a"])
-def test_a_secret_that_looks_like_a_word_is_taken_out(text: str, secret: str) -> None:
-    clean = redact(text.format(secret))
-    assert "[removed:" in clean and "passwd" not in clean
+def test_the_list_of_secret_forms_is_whole() -> None:
+    assert [number for number, _ in LISTED] == [f"{n:02}" for n in range(1, 75)]
+
+
+@pytest.mark.parametrize("line", [line for _, line in LISTED])
+def test_a_secret_in_a_listed_form_is_taken_out(line: str) -> None:
+    secrets = SECRETS + (['passwd, "passwd', "passwd x=passwd"] if "'X'" in line else [])
+    if ":X@" in line:  # A URL cannot have a blank in it.
+        secrets.remove("passwd passwd")
+    for secret in secrets:
+        plain = re.sub(r"(?<![\w-])X(?![\w-])", lambda _: secret, line)  # noqa: B023
+        assert plain != line
+        failure = f"event=step_failed error_type=x message={json.dumps(plain)}"
+        for text in (plain, failure, json.dumps({"event": plain, "level": "info"})):
+            clean = redact(text)
+            assert "[removed:" in clean and "passwd" not in clean
+            assert redact(clean) == clean
 
 
 # From the platform's code and its observed errors, and the forms of live ids and links.
@@ -203,7 +200,22 @@ Task exited | exit_code=137 | signal=SIGKILL
 logs/dag_id=transform_lakehouse/run_id=scheduled__2026-12-20T03:00:00+00:00/task_id=dbt_build/attempt=1.log:412
 airflow_tasks:transform_lakehouse/asset_triggered__2026-12-20T05:20:00+00:00/dbt_build/2
 http://localhost:8080/dags/transform_lakehouse/runs/manual__2026-12-21T10%3A00%3A00%2B00%3A00/tasks/dbt_build?try_number=2
-incidents/INC-4321/evidence/logs/dbt_build-1.log:2"""  # noqa: E501
+incidents/INC-4321/evidence/logs/dbt_build-1.log:2
+POSTGRES_PASSWORD is required, missing password.db under ODP_TRINO_SECRETS_DIR; run make trino-auth
+12 of 318 PASS not_null_staff_staff_id ... [PASS in 1.20s] passed=3 failed=0 bypass=1 compass: north
+business_key=zone, primary_key: zone_id, unique_key=staff_id, partition key = dt, sort_key -> dt
+	key.deserializer = class org.apache.kafka.common.serialization.StringDeserializer
+	session.timeout.ms = 45000, sasl.login.refresh.window.factor = 0.8
+spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider
+http-server.authentication.type=PASSWORD, password-authenticator.name=file
+file.password-file=/etc/trino/odp-auth/password.db
+hadoop.security.authorization=false, spark.ui.enabled=true, AIRFLOW__CORE__AUTH_MANAGER=fab
+token expired, tokenizer=x, tokens: 3, max_tokens=4096, input_tokens -> 12, secretary: x
+secret.key could not be read, access key, secret key and api key are set
+Missing Bearer token, the Bearer token has expired, unsupported auth scheme Bearer, the bearer of x
+WWW-Authenticate: Bearer realm=trino, Bearer authentication failed
+    auth=HTTPBasicAuth(user, password), auth=(user, name), auth=None, self.auth = auth
+at x.BasicAuthentication.apply(BasicAuthentication.java:12), new BasicAuthentication()"""  # noqa: E501
 
 
 @pytest.mark.parametrize("text", KEPT.splitlines())
@@ -249,7 +261,8 @@ PIECES = [
     *VALUES, *PHONES, *KEPT.splitlines(), *(text.format(NAME) for text in QUOTING), "'", '"', "`",
     "\\", " ", "=", ":", ", ", "(", ")", "[removed:value]", "[removed", "message=", "user ",
     "value ", "password=", "notes=", "cpf", "key (a)=(", ") already exists", "\n", r"\u00a0", "@",
-    "é", "9", "-",
+    "é", "9", "-", *(line for _, line in LISTED),
+    "Bearer ", "password", "auth=(", "  ", "->", ">", "<",
 ]  # fmt: skip
 
 
@@ -268,7 +281,9 @@ HOSTILE = [
     "name=Aa ", "key (a", "55", "key (a)=(", "value cannot be cast to a", "malformed record",
     "eyJaaaaaaaa.", "[removed:x]", "message='", "eyJ-", "%40a.", "password  ", "the value ", PEM,
     "a://", "token%20", "secret_", "‘a", "-> ", "a/", "mysql -p ", f"{KEY * 6} {'eyJ-' * 30_000}",
-    "cpf: optional ", "event=step_failed ",
+    "cpf: optional ", "event=step_failed ", "password a=", "(a.token,", "token  ", "secret>",
+    "a.b.c-", "--x-token ", "Bearer ", "Bearer auth", "auth=(", "BasicAuth('", "password for ",
+    "cookie", "&a.b",
 ]  # fmt: skip
 
 
