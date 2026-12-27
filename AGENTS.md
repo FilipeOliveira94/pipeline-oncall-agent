@@ -39,7 +39,7 @@ The published accuracy comes from 12 incidents that nobody tuned the agent on. U
 
 v0.1 may spend at most **$60** on the model API. That is a ceiling, not a target: $5 for dry runs, $35 for development, $20 for the final run. Raising any limit is Filipe's decision.
 
-- The limits are enforced in code: a request that could pass the stage's limit is not sent.
+- The limits are enforced in code (`src/pipeline_oncall_agent/model/limits.py`): a request that could pass the stage's limit is not sent.
 - After each stage, and in each PR that made paid calls, report to Filipe what was spent and what is left.
 - Before a stage, propose the cheapest design that still answers its question, with its estimate.
 
@@ -51,7 +51,7 @@ failed run -> collectors (deterministic) -> evidence set -> model reasoning -> c
                               document index (RAG) with quality gate (v0.2)
 ```
 
-Layout: `src/pipeline_oncall_agent/{collectors,diagnosis,index}`, `incidents/`, `evals/`, `tests/`, `docs/`. Add a folder when the first issue needs it.
+Layout: `src/pipeline_oncall_agent/{collectors,diagnosis,index,model}`, `incidents/`, `evals/`, `tests/`, `docs/`. Add a folder when the first issue needs it.
 
 ## Stack
 
@@ -64,6 +64,7 @@ Python 3.13 with uv. The official Anthropic SDK with our own tool loop, no agent
 | `uv sync` | Install |
 | `uv run ruff check . && uv run ruff format --check .` | Lint and format check |
 | `uv run pytest` | Tests, without a model, a key or the platform |
+| `uv run pipeline-oncall spending` | What each stage has spent and what is left, for the report to Filipe |
 
 Tests that need the ODP Compose stack are marked `integration`, and tests that call a paid API are marked `paid`. Both run by hand, never in CI.
 

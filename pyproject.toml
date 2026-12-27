@@ -6,8 +6,13 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "anthropic==2.25.0",
+    "httpx2==2.18.1",
     "pydantic==2.14.4",
 ]
+
+[project.scripts]
+pipeline-oncall = "pipeline_oncall_agent.cli:main"
 
 [dependency-groups]
 dev = [

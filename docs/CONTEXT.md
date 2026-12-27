@@ -37,7 +37,7 @@ failed run -> collectors (deterministic) -> evidence set -> model reasoning -> c
 ```
 
 - Recorded incidents let anyone run the demo without the platform.
-- **Layout:** `src/pipeline_oncall_agent/{collectors,diagnosis,index}`, `incidents/`, `evals/`, `tests/`, `docs/`.
+- **Layout:** `src/pipeline_oncall_agent/{collectors,diagnosis,index,model}`, `incidents/`, `evals/`, `tests/`, `docs/`.
 
 ## Rules
 
