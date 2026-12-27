@@ -42,7 +42,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
 - `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
-- `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
+- `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. The evaluation report stops when an answer is not the one that an earlier run had and this file does not say why. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
 ## The object at fault
 

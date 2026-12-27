@@ -65,9 +65,17 @@ With the plan of POA-28, approved by Filipe on 2026-12-27:
 
 - **An arm gets the question, the gate of its incident and the way to the model, and nothing else.** The way to the model (`Draft` in `conversation.py`) holds the prompt and the tools that the run records, so no arm can send another prompt or leave out a request.
 - **A run keeps its own total from the spending record.** The record is on one PC, and CI and the report cannot read it. What is known to be paid and what may have been paid (a timeout) stay apart.
-- **Resume refuses any change to a committed file outside `evals/runs/`,** docs included. That is stricter than needed, and simple.
+- **Resume refuses any change to a committed file outside `evals/runs/` and `evals/reports/`,** docs included. That is stricter than needed, and simple. POA-29 added the second folder, because the report of one run stopped another from starting or going on.
 - **A development run needs a recording for every entry** and leaves the pilots out, so a run on a part cannot pass for one on the whole set.
 - **The `final` stage is refused until POA-22.** A run holds the right answers, so that issue first decides where the final one is made.
+
+With the plan of POA-29, approved by Filipe on 2026-12-27:
+
+- **Only counts of incidents get a 95% range.** The facts, ids and tables of one incident are not independent, so a range on their counts would promise too much.
+- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 12 incidents this needs at least 6 to 0.
+- **A request with no known cost does not stop a report.** After a timeout nobody knows what was billed. The report lists such a request with the most it can have cost. The known cost has to match the spending record exactly.
+- **The report prints no text of a model.** It shows the names of causes, objects and tables, and evidence ids, each only when it is on a list from the recorded evidence, and it links the transcript. A value quoted from a log cannot reach the published page through it.
+- **The reason for a changed answer is read from the repo, not from the run.** A forgotten one can still be written after a run that cost money.
 
 ## Making a run
 
@@ -86,6 +94,19 @@ uv run python -m evals.run score evals/runs/<id>
 ```
 
 It writes `scores.json` into the run and needs no key. CI scores every run in `evals/runs/` again and fails when a score or cost differs. The files of a run are listed in [`record.py`](../../evals/record.py) and the rules are in [`score.py`](../../evals/score.py).
+
+## Writing its report
+
+```sh
+uv run python -m evals.run report evals/runs/<id>
+```
+
+It writes `evals/reports/<id>.md`, or says why the run gets none, and then writes nothing. The rules are in [`publish.py`](../../evals/publish.py):
+
+- **What gets a report:** a development or final run that asked all 12 incidents of its half, is complete, ran on committed code, and whose cost is the settled total in its `spending.json`.
+- **Changed answers:** this run and every earlier one on the same incidents, dry and stopped ones too, are compared with the answers in the repo. A difference that `changes.json` does not explain stops the report. For a run with kept-aside incidents, the corrections in `kept_aside.json` are listed too.
+- **A final run** gets its report after its answers and evidence are committed, because the comparison needs them.
+- **A later run changes the text** of an older report, because it lists the other runs. So CI does not compare reports.
 
 ## Cost estimate
 

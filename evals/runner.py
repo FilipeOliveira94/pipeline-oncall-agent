@@ -46,8 +46,8 @@ from pipeline_oncall_agent.model.spending import spending_of_run
 from pipeline_oncall_agent.schema import FormatError, parse, read_text
 
 ROOT = Path(__file__).parents[1]
-# Everything but the files that runs write.
-_CODE = ("--", ".", ":!evals/runs")
+# Everything but the files that runs and their reports write.
+_CODE = ("--", ".", ":!evals/runs", ":!evals/reports")
 
 
 class RunError(Exception):
