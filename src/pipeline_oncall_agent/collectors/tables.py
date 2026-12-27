@@ -1,9 +1,9 @@
 """The platform's own tables that a collector reads, and in which order."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
+from pipeline_oncall_agent.collectors.items import Row
 from pipeline_oncall_agent.evidence import (
     DatasetRun,
     ExtractCoverage,
@@ -21,13 +21,18 @@ NO_FINDING = "no finding in the tables of the last Gold build"
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """Newest first by ``time``, and the rows of one time by the primary key."""
+    """Newest first by ``time``, and the rows of one time by the primary key.
+
+    Before them comes the newest row of each ``series``, so one that stopped long ago is not
+    cut off behind the others.
+    """
 
     name: str
     model: type[Strict]
     key: tuple[str, ...]
     time: str
     failed_first: bool = False
+    series: tuple[str, ...] = ()
 
 
 TABLES: Mapping[str, Table] = {
@@ -52,21 +57,29 @@ TABLES: Mapping[str, Table] = {
         TelemetryLanding,
         ("hour_start", "dataset"),
         "hour_start",
+        series=("dataset",),
     ),
     "telemetry_offsets": Table(
         "lakehouse_state.telemetry_offsets",
         TelemetryOffsets,
         ("observed_at", "dataset", "kafka_partition"),
         "observed_at",
+        series=("dataset", "kafka_partition"),
     ),
 }
 
 
-def in_order[T](table: Table, rows: Iterable[T], data: Callable[[T], Any]) -> list[T]:
-    ordered = sorted(rows, key=lambda row: [getattr(data(row), name) for name in table.key])
-    ordered.sort(key=lambda row: getattr(data(row), table.time), reverse=True)
+def in_order(table: Table, rows: Iterable[Row]) -> list[Row]:
+    ordered = sorted(rows, key=lambda row: [getattr(row.data, name) for name in table.key])
+    ordered.sort(key=lambda row: getattr(row.data, table.time), reverse=True)
     if table.failed_first:
-        ordered.sort(key=lambda row: data(row).status != "failed")
+        ordered.sort(key=lambda row: row.data.status != "failed")
+    if table.series:
+        newest: dict[tuple[object, ...], str] = {}
+        for row in ordered:
+            newest.setdefault(tuple(getattr(row.data, name) for name in table.series), row.id)
+        first = set(newest.values())
+        ordered.sort(key=lambda row: row.id not in first)
     return ordered
 
 

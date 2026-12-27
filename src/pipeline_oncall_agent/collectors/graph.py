@@ -2,7 +2,6 @@
 
 from collections import defaultdict, deque
 from collections.abc import Sequence, Set
-from typing import Literal
 
 from pipeline_oncall_agent.evidence import ManifestNode
 
@@ -14,10 +13,8 @@ def table_of(node: ManifestNode) -> str:
     return f"{node.schema_name}.{node.name}"
 
 
-def related(
-    nodes: Sequence[ManifestNode], start: Set[str], direction: Literal["upstream", "downstream"]
-) -> dict[str, int]:
-    """The ids of the nodes in that direction, each with its shortest distance."""
+def related(nodes: Sequence[ManifestNode], start: Set[str], direction: str) -> dict[str, int]:
+    """The ids of the nodes ``upstream`` or ``downstream``, each with its shortest distance."""
     beside: dict[str, set[str]] = defaultdict(set)
     known = {node.unique_id for node in nodes}
     for node in nodes:

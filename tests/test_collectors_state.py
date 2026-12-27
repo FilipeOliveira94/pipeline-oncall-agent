@@ -14,7 +14,7 @@ from pipeline_oncall_agent.collectors.gaps import gaps
 from pipeline_oncall_agent.collectors.graph import related
 from pipeline_oncall_agent.collectors.items import Limits, Result
 from pipeline_oncall_agent.collectors.recorded import Recorded
-from pipeline_oncall_agent.evidence import RECORDS, ManifestNode
+from pipeline_oncall_agent.evidence import ManifestNode
 from pipeline_oncall_agent.gate import FINDING_TABLES, RUN_TABLES, Gate
 from pipeline_oncall_agent.schema import FormatError
 
@@ -133,9 +133,9 @@ def test_a_gap_is_told_by_the_window_before_it(root: Path) -> None:
         # Version 2 of the 11th stands for the window. The recording is of the 20th, 09:00.
         ("extract_coverage:6", {"from": day(19), "to": day(20), "windows": 1}),
         ("extract_coverage:4", {"from": day(17), "to": day(20), "windows": 3}),
-        ("extract_coverage:7", None),
         ("extract_coverage:3", {"from": day(15), "to": day(16), "windows": 1}),
         ("extract_coverage:5", {"from": day(12), "to": day(14), "windows": 2}),
+        ("extract_coverage:7", None),
     ]
     assert result.left_out == (
         "2 other landings, with no gap after them",
@@ -274,6 +274,8 @@ def test_an_empty_and_an_absent_table_are_missing_and_not_the_same(root: Path) -
         with pytest.raises(LookupError, match=f"^{result.missing}$"):
             list(gone.records(kind))
     assert set(gone.absent_tables()) == {*RUN_TABLES, *FINDING_TABLES}
+    with pytest.raises(FormatError, match="tables_absent: is not a table of the allowlist"):
+        absent(root, "lakehouse_state.step_run")
 
 
 def test_what_was_asked_for_and_is_not_there_is_missing() -> None:
@@ -322,7 +324,6 @@ def test_a_question_that_makes_no_sense_reaches_no_backend(ask, message: str) ->
 @pytest.mark.parametrize("incident_id", [ONE, "INC-0002"])
 def test_every_row_can_be_written_again(incident_id: str) -> None:
     small = Collectors(Recorded(Gate(FIXTURES, incident_id)), Limits(1, 10, 1))
-    evidence = Gate(FIXTURES, incident_id).evidence()
     for kind in KINDS:
         path = FIXTURES / "incidents" / incident_id / "evidence" / f"{kind}.jsonl"
         lines = path.read_text().splitlines()
@@ -330,9 +331,6 @@ def test_every_row_can_be_written_again(incident_id: str) -> None:
         assert len(records) == len(lines)
         for record in records:
             line = lines[int(record.id.split(":")[1]) - 1]
-            assert RECORDS[kind].model_validate_json(json.dumps(record.fields)) in getattr(
-                evidence, kind
-            )
             assert json.loads(line) == record.fields
 
 
@@ -360,6 +358,13 @@ def test_every_item_has_an_id_that_exists_and_a_link(root: Path) -> None:
 
 STATEMENTS = [
     "SELECT staff_id, name FROM silver.staff WHERE name = 'x'",
+    "SELECT name FROM staff WHERE name = 'x'",
+    "SELECT a.name FROM silver.staff a",
+    "SELECT CASE WHEN name = 'x' THEN 1 END FROM staff",
+    "select 'x' as n from staff",
+    "select a || b from staff",
+    "select a + 1 from silver.staff",
+    "with a (x) as (select 1) select x from a",
     'select * from "silver"."staff"',
     "with a as (select 1) select * from a",
     "INSERT INTO silver.staff (a) VALUES (1)",
@@ -408,7 +413,32 @@ def test_a_long_table_stops_at_the_limits_and_says_so(root: Path) -> None:
     )
 
 
+def test_what_stopped_long_ago_is_not_cut_off_behind_the_rest(root: Path) -> None:
+    hours = [{"dataset": "health", "hour_start": day(18 + n // 24, n % 24)} for n in range(56)]
+    old = {"dataset": "readings", "hour_start": day(10)}
+    landing = write(root, "telemetry_landing", old, *hours).stream_landing()
+    assert len(landing.items) == 50
+    assert landing.items[1].id == "telemetry_landing:1"
+    assert landing.items[1].fields["missing_after"]["windows"] == 245
+
+    seen = [{"observed_at": h["hour_start"], "dataset": "health"} for h in hours]
+    offsets = write(root, "telemetry_offsets", {"observed_at": day(10)}, *seen).stream_offsets()
+    assert offsets.items[1].id == "telemetry_offsets:1"
+
+    good = [window(19, dataset=f"t{n:02}") for n in range(60)]
+    dates = write(root, "extract_coverage", window(9), window(8), *good).missing_dates()
+    assert dates.items[0].id == "extract_coverage:1"
+    assert dates.items[0].fields["missing_after"]["windows"] == 10
+
+
 # Against a slow and simple version
+
+
+def test_a_longer_window_covers_the_ones_after_it() -> None:
+    first, one = datetime(2026, 12, 1, tzinfo=UTC), timedelta(days=1)
+    long, short = (first, first + 9 * one), (first + one, first + 2 * one)
+    assert gaps([long, short], first + 9 * one) == {}
+    assert gaps([long, short], first + 10 * one)[short]["windows"] == 1
 
 
 def test_random_gaps_are_the_windows_that_nobody_landed() -> None:

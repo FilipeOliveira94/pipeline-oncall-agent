@@ -11,7 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import islice
-from typing import Literal, Protocol, get_args
+from typing import Protocol, get_args
 
 from pipeline_oncall_agent.collectors.gaps import Window, gaps
 from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_of
@@ -108,7 +108,8 @@ class Backend(Protocol):
         before: dt.datetime | None = None,
         most: int | None = None,
     ) -> Found[Row]:
-        """Of a table in ``TABLES``, in its order: each column is one of its values."""
+        """Of a table in ``TABLES``, in its order: each column is one of its values.
+        ``most`` cuts after the order, and the total is from before the cut."""
         ...
 
     def manifest(self) -> Found[Row]:
@@ -190,12 +191,16 @@ class Collectors:
             window = row.data.window_start, row.data.window_end
             # Of two versions of a window, the last one.
             series[row.data.source_id, row.data.dataset, row.data.frequency][window] = row
-        shown: dict[str, object] = {}
+        gap: dict[str, object] = {}
+        newest: set[str] = set()
         for (*_, frequency), landed in series.items():
             missing = {} if frequency == "manual" else gaps(landed, self._backend.now())
-            for window in {max(landed), *missing}:
-                shown[landed[window].id] = missing.get(window)
-        records = [row.record(missing_after=shown[row.id]) for row in rows if row.id in shown]
+            newest.add(landed[max(landed)].id)
+            gap |= {landed[window].id: missing.get(window) for window in {max(landed), *missing}}
+        shown = [row for row in rows if row.id in gap]
+        # A limit takes from the end: what stopped, then the older gaps, then what is up to date.
+        shown.sort(key=lambda row: (gap[row.id] is None, row.id not in newest))
+        records = [row.record(missing_after=gap[row.id]) for row in shown]
         notes = []
         if others := len(rows) - len(records):
             notes.append(f"{others:,} other landings, with no gap after them")
@@ -258,11 +263,13 @@ class Collectors:
 
         records = [record(id_, "itself", 0) for id_ in sorted(start)]
         built = [node for node in nodes if node.unique_id in tables]
-        directions: tuple[Literal["downstream", "upstream"], ...] = ("downstream", "upstream")
-        for direction in directions:
-            steps = related(built, start, direction)
-            order = sorted(steps, key=lambda id_: (steps[id_], tables[id_], id_))
-            records += [record(id_, direction, steps[id_]) for id_ in order]
+        others = [
+            (distance, direction, tables[id_], id_)
+            for direction in ("downstream", "upstream")
+            for id_, distance in related(built, start, direction).items()
+        ]
+        # The nearest first in both directions, so a limit does not take one of them whole.
+        records += [record(id_, direction, steps) for steps, direction, _, id_ in sorted(others)]
         notes = ["the columns of the other tables, and what each one reads itself"]
         ids = {record.id for record in records}
         shown = {id_ for id_, row in rows.items() if row.id in ids}

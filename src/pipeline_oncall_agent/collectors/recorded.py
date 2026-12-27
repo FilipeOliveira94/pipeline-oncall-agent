@@ -112,7 +112,7 @@ class Recorded:
             and (before is None or getattr(row.data, table.time) < before)
         ]
         missing = None if rows else "the recording has no such row"
-        return Found(in_order(table, rows, lambda row: row.data)[:most], len(rows), (), missing)
+        return Found(in_order(table, rows)[:most], len(rows), (), missing)
 
     def manifest(self) -> Found[Row]:
         rows = self._rows("manifest_nodes")
