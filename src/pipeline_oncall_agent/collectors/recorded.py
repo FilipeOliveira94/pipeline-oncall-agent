@@ -3,8 +3,16 @@
 import datetime as dt
 from collections.abc import Iterator
 
-from pipeline_oncall_agent.collectors.base import Found, RawLine
-from pipeline_oncall_agent.collectors.items import Record
+from pipeline_oncall_agent.collectors.base import Found, RawLine, Where
+from pipeline_oncall_agent.collectors.items import Record, Row
+from pipeline_oncall_agent.collectors.tables import (
+    NO_FINDING,
+    NO_FINDING_TABLE,
+    NO_TABLE,
+    TABLES,
+    in_order,
+    newest_finding_first,
+)
 from pipeline_oncall_agent.evidence import (
     AirflowRun,
     AirflowTask,
@@ -12,7 +20,7 @@ from pipeline_oncall_agent.evidence import (
     ServiceSource,
     TaskSource,
 )
-from pipeline_oncall_agent.gate import Gate
+from pipeline_oncall_agent.gate import FINDING_TABLES, Gate
 from pipeline_oncall_agent.schema import Strict
 
 _NEVER = dt.datetime.max.replace(tzinfo=dt.UTC)
@@ -80,6 +88,49 @@ class Recorded:
         total = sum(log.total_lines for log in logs)
         note = f"the recording has {here:,} of the {total:,} lines of this log"
         return Found(self._lines_of(logs), notes=(note,) if here < total else ())
+
+    def now(self) -> dt.datetime:
+        return self._evidence.info.recorded_at
+
+    def absent_tables(self) -> tuple[str, ...]:
+        return self._evidence.info.tables_absent
+
+    def rows(
+        self,
+        kind: str,
+        where: Where | None = None,
+        before: dt.datetime | None = None,
+        most: int | None = None,
+    ) -> Found[Row]:
+        table = TABLES[kind]
+        if table.name in self.absent_tables():
+            return Found(missing=NO_TABLE, not_there=True)
+        rows = [
+            row
+            for row in self._rows(kind)
+            if all(getattr(row.data, name) in values for name, values in (where or {}).items())
+            and (before is None or getattr(row.data, table.time) < before)
+        ]
+        missing = None if rows else "the recording has no such row"
+        return Found(in_order(table, rows, lambda row: row.data)[:most], len(rows), (), missing)
+
+    def manifest(self) -> Found[Row]:
+        rows = self._rows("manifest_nodes")
+        missing = None if rows else "the recording has no manifest"
+        return Found(rows, len(rows), (), missing, not_there=not rows)
+
+    def findings(self) -> Found[Row]:
+        rows = self._rows("finding_counts")
+        rows.sort(key=lambda row: newest_finding_first(row.data))
+        absent = self.absent_tables()
+        none = set(FINDING_TABLES) <= set(absent)
+        missing = None if rows else NO_FINDING_TABLE if none else NO_FINDING
+        return Found(rows, len(rows), (), missing, absent, not_there=none)
+
+    def _rows(self, kind: str) -> list[Row]:
+        file = f"{self._folder}/{kind}.jsonl"
+        records = enumerate(getattr(self._evidence, kind), start=1)
+        return [Row(f"{kind}:{n}", f"{file}:{n}", record) for n, record in records]
 
     def _logs(self, source: TaskSource | ServiceSource) -> list[LogFile]:
         """In the order of the recording, which is the order of time."""

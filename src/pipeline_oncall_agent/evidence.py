@@ -18,6 +18,7 @@ from pipeline_oncall_agent.schema import (
     IncidentId,
     Name,
     Strict,
+    TableName,
     Text,
     check_folder,
     check_incident_id,
@@ -32,6 +33,10 @@ Seconds = Annotated[float, Field(ge=0)]
 Layer = Literal["bronze", "silver", "gold"]
 # The shape, not the list: the platform still adds values.
 ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+# A code of the platform. A business key, an e-mail or a sentence does not pass.
+Code = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=100)]
+# Stands for a check, reason or table that is not one, so the finding still counts.
+NOT_A_CODE = "not_a_code"
 LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}"
 LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$")]
 # The name and id of a dbt test hold its arguments. Real ids pass 300 characters.
@@ -45,6 +50,8 @@ class IncidentInfo(Strict):
     # "Now" for the question: whether a drop is late depends on it.
     recorded_at: AwareDatetime
     platform_version: Name
+    # Of those that the agent may read. An absent table is not an empty one.
+    tables_absent: tuple[TableName, ...]
 
 
 class AirflowRun(Strict):
@@ -212,9 +219,15 @@ class LineageEvent(Strict):
 class FindingCount(Strict):
     """How many findings, never which: a business key is a row value."""
 
-    check: Name
-    reason: Name
-    table: Name
+    check: Code
+    reason: Code
+    # Stricter than a table's name elsewhere: 23.55 is a value.
+    table: Annotated[
+        str,
+        StringConstraints(
+            pattern=rf"^(?:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|{NOT_A_CODE})$", max_length=200
+        ),
+    ]
     # Some finding tables have no date.
     date: dt.date | None
     count: Count

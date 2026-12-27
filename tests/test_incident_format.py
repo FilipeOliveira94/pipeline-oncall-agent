@@ -215,6 +215,12 @@ def test_incident_file_is_checked(copy: Path) -> None:
     assert "incident.json: format_version: " in evidence_error(copy)
     change(path, format_version=1, incident_id=HEALTHY)
     assert "incident.json: incident_id: " in evidence_error(copy)
+    change(path, incident_id=FAILURE, tables_absent=[PLANTED])
+    assert "incident.json: tables_absent.0: " in evidence_error(copy)
+    record = json.loads(path.read_text())
+    del record["tables_absent"]
+    path.write_text(json.dumps(record))
+    assert "incident.json: tables_absent: Field required" in evidence_error(copy)
 
 
 @pytest.mark.parametrize("incident_id", ["trino-memory", "INC-00001", "../INC-0001", "INC-0001\n"])
