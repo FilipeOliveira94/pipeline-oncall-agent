@@ -197,10 +197,28 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 | --- | --- |
 | `uv run python -m evals.split check` | Says whether the hidden files are the committed ones and follow the rules of the split. Shows an id at most |
 | `uv run python -m evals.split amend --scenario <N> --set <file> --reason "<text>"` | Corrects an entry in either half, without showing it. Every hash changes, so the new ones do not show which entry did. The old files stay in the private folder, and the old hashes in `kept_aside.json` |
+| `uv run python -m evals.split rewrite --rules <file> --reason "<text>"` | Gives the settings of all failure entries the form of the contract, in both halves at once. It changes nothing else, and nothing at all when one entry does not fit. It says only that it worked or that it failed, never why |
 
+- The rules file of `rewrite` says where each setting comes from. [`rules.py`](../evals/rules.py) has its form. The file is not public: it has names and values that settings could have had. The command puts a copy next to the old files.
 - The reason of a correction is public. It must not name a scenario, a cause or an object.
 - `--set` is a JSON file of field and new value, such as `{"facts.2": {...}, "settings.parameters.stopped_hours": 3}`. `{export_date}`, `{table}` or another parameter in a value stands for the entry's own. The id, scenario, kind and seed cannot be corrected.
 - `draw` runs once. It refuses when a split exists.
+
+If a correction is not merged, Filipe puts the old files back. `<n>` is the number of corrections in the `kept_aside.json` that is not merged. No agent runs this, because it names the private folder. No line shows an entry:
+
+<!-- way back -->
+
+```bash
+cd ~/.local/share/pipeline-oncall-agent/heldout &&
+test -f before-<n>/secret.json &&
+refused=$(mktemp -d refused-XXXXXX) &&
+mv incidents "$refused/" &&
+mv before-<n>/incidents . &&
+mv -f before-<n>/secret.json . &&
+mv before-<n> "$refused/"
+```
+
+A run that fails puts everything back by itself. A run that is killed cannot, and `check` may not notice. After one, Filipe first restores `evals/incidents` and `evals/kept_aside.json` with git. Then, if there is a `before-<n>` with `<n>` one more than the corrections in `kept_aside.json`, he uses the commands above with that `<n>`. If they stop because it has no `secret.json`, no hidden file was changed, and he only moves that folder away.
 
 ## Settled and open fields
 
