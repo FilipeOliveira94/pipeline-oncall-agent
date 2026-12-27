@@ -7,6 +7,7 @@ ones are kept aside. Whoever calls this must not show its errors.
 
 import json
 import secrets
+from collections import defaultdict
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -83,6 +84,16 @@ class Rule(Strict):
                 or (Fixed in kinds and name in ONLY_OWN)
             ):
                 raise ValueError("settings: a source is not allowed for this setting")
+        ranges = {
+            name: source.between
+            for name, sources in self.settings.items()
+            for source in sources
+            if isinstance(source, Between)
+        }
+        if {"stopped_hours", "retention_hours"} <= ranges.keys():
+            # The contract wants the first to be longer, so no draw may give another order.
+            if ranges["stopped_hours"][0] <= ranges["retention_hours"][1]:
+                raise ValueError("settings: the ranges of stopped and retention hours overlap")
         return self
 
 
@@ -99,20 +110,23 @@ def rewritten(entry: Entry, rules: Rules) -> Entry:
     rule = rules.scenarios[entry.scenario]
     had = entry.settings.parameters
     expected = set(rule.drop)
+    parts: defaultdict[str, set[int]] = defaultdict(set)
     parameters: dict[str, Value] = {}
     for name, sources in rule.settings.items():
         for source in sources:
             match source:
                 case Own(own=own) if own not in had:
                     continue
-                case Own(own=own):
-                    expected.add(own)
+                case Own(own=own, part=part):
+                    parts[own] |= {0, 1} if part is None else {part}
                     parameters[name] = source.of(had[own])
                 case Fixed(fixed=value):
                     parameters[name] = value
                 case Between(between=(low, high)):
                     parameters[name] = low + secrets.randbelow(high - low + 1)
             break
+    # Of <schema>.<table>, one half alone would lose the other.
+    expected |= {name for name, used in parts.items() if used == {0, 1}}
     if set(had) - expected:
         raise ValueError("the entry has a setting that no rule expects")
     if CONTRACT[entry.scenario] is ModelChange:

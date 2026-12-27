@@ -16,7 +16,7 @@ import pytest
 
 from evals.catalogue import HEALTHY, Entry, load_entry
 from evals.produce.__main__ import main as produce
-from evals.rules import Rules, rewritten
+from evals.rules import Rules, follows_and_is_the_same, rewritten
 from evals.split import KeptAside, Places, main
 from pipeline_oncall_agent.schema import parse
 from tests.test_incident_split import MARKER, files, scenario
@@ -360,23 +360,44 @@ def test_no_command_prints_a_warning(places: Places) -> None:
     assert "Possible nested set" in process(places, "check", patch=unprotected)[2]
 
 
+def test_draw_prints_no_warning(places: Places, tmp_path: Path) -> None:
+    other = tmp_path / "other_home"
+    other.mkdir()
+    undrawn = Places(other / "evals/incidents", other / "evals/kept_aside.json", other / "private")
+    drawn = "drawn: 12 development and 12 kept-aside incidents\n"
+    assert process(undrawn, "draw", str(tmp_path / "scenarios.json")) == (0, drawn, "")
+
+
 @pytest.mark.filterwarnings("ignore:Possible nested set")
-def test_the_way_back_works(places: Places) -> None:
+def test_the_way_back_works_more_than_once(places: Places) -> None:
     before = files(places.hidden), places.secret.read_bytes()
     public = files(places.public.parent)
-    assert rewrite(places, rules()) == DONE
     doc = (REPO / "docs/incident-format.md").read_text()
     commands = doc.split("<!-- way back -->\n\n```bash\n")[1].split("```")[0]
-    subprocess.run(  # noqa: S603 - our own documentation
-        ["/bin/bash", "-c", commands.replace("<n>", "1")],
-        env={"HOME": str(home(places)), "PATH": os.environ["PATH"]},
-        check=True,
-    )
-    for path, content in public.items():  # In the repo, git does this.
-        path.write_bytes(content)
-    assert (files(places.hidden), places.secret.read_bytes()) == before
-    assert process(places, "check")[0] == 0
-    assert rewrite(places, rules()) == DONE
+    for _ in range(2):
+        assert rewrite(places, rules()) == DONE
+        subprocess.run(  # noqa: S603 - our own documentation
+            ["/bin/bash", "-c", commands.replace("<n>", "1")],
+            env={"HOME": str(home(places)), "PATH": os.environ["PATH"]},
+            check=True,
+        )
+        for path, content in public.items():  # In the repo, git does this.
+            path.write_bytes(content)
+        assert (files(places.hidden), places.secret.read_bytes()) == before
+        assert process(places, "check")[0] == 0
+    assert len(list(places.private.glob("refused-*/before-1/rules.json"))) == 2
+
+
+@pytest.mark.filterwarnings("ignore:Possible nested set")
+def test_more_than_settings_is_noticed(places: Places) -> None:
+    given = parse(Rules, json.dumps(rules()), "rules")
+    before = first_failure(places.public)
+    after = rewritten(before, given)
+    assert follows_and_is_the_same(before, after)
+    assert not follows_and_is_the_same(before, before)  # Does not follow the contract yet.
+    seed = after.settings.model_copy(update={"seed": 9})
+    for change in ({"question": "New?"}, {"facts": before.facts[:1]}, {"settings": seed}):
+        assert not follows_and_is_the_same(before, after.model_copy(update=change))
 
 
 def one(number: int, own: Raw, settings: Raw, drop: tuple[str, ...] = ()) -> Raw:
@@ -398,6 +419,22 @@ def test_a_setting_can_be_a_part_of_another() -> None:
     assert one(6, split, settings) == split
     with pytest.raises(ValueError, match="unpack"):
         one(6, {"mart": "gold"}, settings)
+    with pytest.raises(ValueError, match="no rule expects"):  # "sales" would be lost.
+        one(6, {"mart": "gold.sales", "model": "other"}, settings)
+
+
+def test_the_hours_of_a_long_stop_are_drawn_in_the_right_order() -> None:
+    def hours(stopped: tuple[int, int], retention: tuple[int, int]) -> Raw:
+        return {
+            "stopped_hours": [{"own": "stopped_hours"}, {"between": stopped}],
+            "retention_hours": [{"own": "retention_hours"}, {"between": retention}],
+        }
+
+    for _ in range(50):
+        drawn = one(20, {}, hours((6, 9), (2, 5)))
+        assert drawn["stopped_hours"] > drawn["retention_hours"]
+    with pytest.raises(ValueError, match="overlap"):
+        one(20, {}, hours((5, 9), (2, 5)))
 
 
 def test_a_missing_number_is_drawn_from_its_range() -> None:

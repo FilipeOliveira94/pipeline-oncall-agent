@@ -190,11 +190,15 @@ If a correction is not merged, Filipe puts the old files back. `<n>` is the numb
 
 ```bash
 cd ~/.local/share/pipeline-oncall-agent/heldout &&
-mv before-<n> refused-<n> &&
-mv incidents refused-<n>/rewritten &&
-mv refused-<n>/incidents incidents &&
-mv refused-<n>/secret.json secret.json
+test -f before-<n>/secret.json &&
+refused=$(mktemp -d refused-XXXXXX) &&
+mv incidents "$refused/" &&
+mv before-<n>/incidents . &&
+mv -f before-<n>/secret.json . &&
+mv before-<n> "$refused/"
 ```
+
+A run that is killed, not one that fails, can leave files half changed and a `before-<n>` that belongs to no correction. After any run that did not end well, `evals.split check` says whether the files are still the committed ones. If they are not, Filipe puts them back in the same way.
 
 ## Settled and open fields
 
