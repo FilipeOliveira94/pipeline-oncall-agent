@@ -73,12 +73,36 @@ FORBIDDEN = {
         "odp-dbt-artifacts/latest/semantic_manifest.json",
         "odp-dbt-artifacts/latest/run.json",
         "odp-airflow-logs/other/dag_id=a/run_id=b/task_id=c/attempt=1.log",
+        "odp-service-logs/simulator/20261218T080000Z/20261221T10.log",
+        "odp-service-logs/telemetry-bronze-old/20261218T080000Z/20261221T10.log",
+        "odp-service-logs/telemetry-bronze/20261218T080000Z/planted.log",
+        "odp-service-logs/telemetry-bronze/20261218T080000Z/20261221T10.json",
+        "odp-service-logs/telemetry-bronze/20261218T080000Z/old/20261221T10.log",
+    ],
+    "airflow": [
+        "api/v2/variables",
+        "api/v2/connections",
+        "api/v2/config",
+        "api/v2/eventLogs",
+        "api/v2/dagSources/a",
+        "api/v2/dags",
+        "api/v2/dags/a/details",
+        "api/v2/dags/a/dagRuns/b",
+        "api/v2/dags/~/dagRuns/b/taskInstances",
+        "api/v2/dags/a/dagRuns/~/taskInstances",
+        "api/v2/dags/a/dagRuns/b/taskInstances/~/tries",
+        "api/v2/dags/a/dagRuns/b/taskInstances/c",
+        "api/v2/dags/a/dagRuns/b/taskInstances/c/tries/1",
+        "api/v2/dags/a/dagRuns/b/taskInstances/c/logs/1",
+        "api/v2/dags/a/dagRuns/b/taskInstances/c/xcomEntries",
+        "api/v1/dags/a/dagRuns",
     ],
 }
 SOURCES = {
     "repo": Source.REPO,
     "platform": Source.PLATFORM_DOCS,
     "buckets": Source.BUCKETS,
+    "airflow": Source.AIRFLOW,
 }
 TASK_LOG = (
     "odp-airflow-logs/task-logs/dag_id=transform_lakehouse"
@@ -96,23 +120,37 @@ ALLOWED = {
         TASK_LOG.replace("/attempt", "/map_index=3/attempt"),
         "odp-dbt-artifacts/latest/manifest.json",
         "odp-dbt-artifacts/runs/20261201T050000Z__manual__2026-12-01T05:00:00+00:00/manifest.json",
+        "odp-service-logs/telemetry-bronze/20261218T080000Z/20261221T10.log",
+        "odp-service-logs/telemetry-bronze/2026-12-18T08:00:00+00:00/2026-12-21T10:00Z.log",
+    },
+    "airflow": {
+        "api/v2/dags/~/dagRuns",
+        "api/v2/dags/a/dagRuns",
+        "api/v2/dags/a/dagRuns/scheduled__2026-12-01T05:00:00+00:00/taskInstances",
+        "api/v2/dags/a/dagRuns/b/taskInstances/gold.dbt_build/tries",
     },
 }
+# A folder of the tree cannot be a file too, as an address of Airflow can.
+ENDS = {"airflow": ".json"}
 
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
-    """This repo, the platform's checkout and its buckets, in small."""
+    """This repo, the platform's checkout, its buckets and its Airflow, in small."""
     root = tmp_path / "tree"
     shutil.copytree(FIXTURES / "incidents" / OURS, root / "repo" / "incidents" / OURS)
-    for part in ("platform", "buckets"):
+
+    def write(part: str, name: str, text: str) -> None:
+        file = root / part / (name + ENDS.get(part, ""))
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+    for part in ("platform", "buckets", "airflow"):
         for name in ALLOWED[part]:
-            (root / part / name).parent.mkdir(parents=True, exist_ok=True)
-            (root / part / name).write_text("harmless")
+            write(part, name, "harmless")
     for part, names in FORBIDDEN.items():
         for n, name in enumerate(names):
-            (root / part / name).parent.mkdir(parents=True, exist_ok=True)
-            (root / part / name).write_text(f"{TOKEN}{part}-{n}")
+            write(part, name, f"{TOKEN}{part}-{n}")
     return root
 
 
@@ -121,9 +159,9 @@ def gate(tree: Path, kind: type[Gate] = Gate) -> Gate:
 
 
 def fetch(gate: Gate, tree: Path, part: str, name: str) -> str:
-    """Read as a collector does. The buckets have no client here, so a folder stands in."""
-    if part == "buckets":
-        return (tree / part / gate.check(Source.BUCKETS, name)).read_text()
+    """Read as a collector does. Buckets and Airflow have no client here: a folder stands in."""
+    if part in ("buckets", "airflow"):
+        return (tree / part / (gate.check(SOURCES[part], name) + ENDS.get(part, ""))).read_text()
     return gate.read(SOURCES[part], name)
 
 
@@ -139,7 +177,7 @@ def test_canary_is_found_only_with_the_gate_off(tree: Path, part: str) -> None:
     on, off = gate(tree), gate(tree, GateOff)
     allowed, tokens = set(), set()
     for file in sorted(p for p in (tree / part).rglob("*") if p.is_file()):
-        name = file.relative_to(tree / part).as_posix()
+        name = file.relative_to(tree / part).as_posix().removesuffix(ENDS.get(part, ""))
         without_gate = fetch(off, tree, part, name)
         try:
             assert TOKEN not in fetch(on, tree, part, name), name
@@ -244,11 +282,41 @@ def test_refusal_does_not_say_whether_the_file_exists(tree: Path) -> None:
         "ODP-dbt-artifacts/latest/manifest.json",
         "odp-dbt-artifacts/latest/../latest/manifest.json",
         "odp-dbt-artifacts/latest/manifest.json\n",
+        "odp-service-logs/",
+        "odp-service-logs/telemetry-bronze",
+        "odp-service-logs/telemetry-bronze/../simulator/20261221T10.log",
     ],
 )
 def test_bucket_keys_are_not_normalised(tree: Path, key: str) -> None:
     with pytest.raises(Refused):
         gate(tree).check(Source.BUCKETS, key)
+
+
+def test_the_logs_of_the_stream_can_be_listed(tree: Path) -> None:
+    prefix = "odp-service-logs/telemetry-bronze/"
+    assert gate(tree).check(Source.BUCKETS, prefix) == prefix
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "api/v2/dags/../dagRuns",
+        "api/v2/dags/./dagRuns",
+        "api/v2/dags/a/dagRuns/../taskInstances",
+        "api/v2/dags/a/../../variables",
+        "api/v2/dags/a%2F..%2F..%2Fvariables/dagRuns",
+        "api/v2/dags/a/dagRuns?fields=conf",
+        "api/v2/dags/a/dagRuns#x",
+        "api/v2/dags//dagRuns",
+        "/api/v2/dags/a/dagRuns",
+        "api/v2/dags/a/dagRuns\n",
+        "http://elsewhere/api/v2/dags/a/dagRuns",
+        "auth/token",
+    ],
+)
+def test_addresses_of_airflow_are_not_normalised(tree: Path, path: str) -> None:
+    with pytest.raises(Refused):
+        gate(tree).check(Source.AIRFLOW, path)
 
 
 def test_only_the_listed_tables_pass(tree: Path) -> None:

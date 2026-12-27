@@ -1,6 +1,6 @@
 """Draws the kept-aside half of the benchmark, checks it and corrects it, unseen.
 
-``python -m evals.split draw|check|amend``. Nothing here prints what an incident
+``python -m evals.split draw|check|amend|rewrite``. Nothing here prints what an incident
 is: only ids, "ok" and reasons that must give nothing away. The kept-aside
 entries, both random seeds and the salt are in ``PRIVATE``, which no agent reads.
 """
@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import sys
+import warnings
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from typing import Annotated, Any
 from pydantic import Field, StringConstraints
 
 from evals.catalogue import HEALTHY, Entry, hard, is_a_half, load_entry
+from evals.rules import Rules, follows_and_is_the_same, rewritten
 from pipeline_oncall_agent.schema import IncidentId, Strict, Text, parse, read_text
 
 HARD_ASIDE = 4
@@ -177,8 +179,44 @@ def amend(places: Places, which: int | str, changes: Mapping[str, Any], reason: 
     after = [corrected if other is entry else other for other in half]
     if not is_a_half(after) or hard(after) != hard(half):
         raise SplitError("the correction breaks the rules of the split; nothing was changed")
-    changed = (folder / f"{entry.incident_id}.json", places.secret, places.kept_aside)
-    contents = [path.read_bytes() for path in changed]
+    _save(places, before, [(folder, corrected)], reason)
+
+
+def rewrite(places: Places, rules_file: Path, reason: str) -> None:
+    """Give the settings of all entries the contract's form, in both halves, unseen.
+
+    All or nothing. What it raises can show what an entry has: ``main`` says only that
+    it failed. A reason per failure would let someone try rules to find out more.
+    """
+    before = _kept_aside(places)
+    if _hashes(places) != before.hashes:
+        raise SplitError("the kept-aside files are not the committed ones")
+    text = read_text(rules_file, "rules")
+    rules = parse(Rules, text, "rules")
+    changed = []
+    for folder in (places.public, places.hidden):
+        half = [load_entry(path) for path in sorted(folder.iterdir())]
+        after = [rewritten(entry, rules) for entry in half]
+        if not all(map(follows_and_is_the_same, half, after)):
+            raise SplitError("an entry does not follow the contract, or more than settings changed")
+        if not is_a_half(after) or hard(after) != hard(half):
+            raise SplitError("the rules of the split are broken")
+        changed += [(folder, entry) for entry in after]
+    _save(places, before, changed, reason, rules=text)
+
+
+def _save(
+    places: Places,
+    before: KeptAside,
+    changed: Sequence[tuple[Path, Entry]],
+    reason: str,
+    rules: str | None = None,
+) -> None:
+    """Write the entries with a new salt and keep the old files, or change nothing."""
+    entry_files = [folder / f"{entry.incident_id}.json" for folder, entry in changed]
+    contents = {
+        path: path.read_bytes() for path in (*entry_files, places.secret, places.kept_aside)
+    }
     old = places.private / f"before-{len(before.corrections) + 1}"
     secret = parse(Secret, read_text(places.secret, "secret.json"), "secret.json")
     correction = Correction(
@@ -188,14 +226,18 @@ def amend(places: Places, which: int | str, changes: Mapping[str, Any], reason: 
     try:
         shutil.copytree(places.hidden, old / "incidents")
         shutil.copy2(places.secret, old)
-        _write_entry(folder, corrected)
+        if rules is not None:
+            (old / "rules.json").touch(mode=0o600)
+            (old / "rules.json").write_text(rules)
+        for folder, entry in changed:
+            _write_entry(folder, entry)
         _write(places.secret, secret.model_copy(update={"salt": secrets.token_hex(32)}))
         _write(
             places.kept_aside,
             KeptAside(hashes=_hashes(places), corrections=(*before.corrections, correction)),
         )
     except BaseException:
-        for path, content in zip(changed, contents, strict=True):
+        for path, content in contents.items():
             path.write_bytes(content)
         shutil.rmtree(old, ignore_errors=True)
         raise
@@ -274,8 +316,16 @@ def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int
     amending.add_argument(
         "--reason", required=True, help="published: must not name a scenario, cause or object"
     )
+    rewriting = commands.add_parser("rewrite", help="give all settings the contract's form")
+    rewriting.add_argument("--rules", type=Path, required=True, help="JSON; not public")
+    rewriting.add_argument("--reason", required=True, help="published: as for amend")
     args = parser.parse_args(argv)
-    places = places or Places()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # One about a pattern would tell of an entry.
+        return _run(args, places or Places())
+
+
+def _run(args: argparse.Namespace, places: Places) -> int:
     try:
         if args.command == "draw":
             draw(places, args.prepared, args.keep)
@@ -284,6 +334,13 @@ def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int
             changes = json.loads(args.set.read_text())
             amend(places, args.scenario or args.incident, changes, args.reason)
             print("corrected, and all 12 hashes are new")
+        elif args.command == "rewrite":
+            try:
+                rewrite(places, args.rules, args.reason)
+            except Exception:  # The same line for all of them.
+                print("failed: nothing was changed")
+                return 1
+            print("rewritten, all hashes are new")
         else:
             unchanged, whole = check(places)
             for incident_id, ok in unchanged.items():

@@ -30,6 +30,10 @@ With the plan of POA-9, of 2026-12-27:
 - **One class hands out all evidence,** `Collectors` in `collectors/base.py`. The backends only yield raw records and lines. It cleans, then searches and cuts, so a cut cannot leave half of a value that the redaction (POA-10) would have recognised. The recorder gets its uncut records and lines from it too.
 - **The first error of a log is found by its text.** Airflow marks everything on stderr as an error, and Spark writes its normal output there. The rule can pick a harmless line or miss an odd one, so the end of the log and the failure lines are always beside it.
 - **POA-9 is two PRs:** the interface, the log reader and recordings first; then the gate's new names and the live side, with `boto3` as a new dependency for MinIO.
+- **"Not there" and "cannot be read" are different answers.** A run or log that the platform does not have is `missing` in the result. A refused login, a server that is down or an answer cut short raises `SourceError`, so an outage of the platform's API never looks like a run without logs.
+- **A live id names the thing, not its place in a list:** `airflow_tasks:<dag>/<run>/<task>/<try>`, `logs:<service>/<start>/<hour>:<line>`. The ids of a stream's log stay the same when its oldest hours are deleted.
+- **Both backends give the same fields.** A start of a service is only its source, without the line count that a recording has, because counting live would mean reading every file.
+- **The live side is tested against stand-ins** (`tests/platform_standin.py`), filled from the recorded incidents, so both backends have to give the same content. POA-14 has the checks for the real stack.
 
 ## Reports
 
