@@ -6,7 +6,7 @@ them are settled in Open Data Platform v0.5.0 and which may still change.
 
 import datetime as dt
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
@@ -32,7 +32,11 @@ Seconds = Annotated[float, Field(ge=0)]
 Layer = Literal["bronze", "silver", "gold"]
 # The shape, not the list: the platform still adds values.
 ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
-LogName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$", max_length=200)]
+LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$", max_length=200)]
+# The id of a dbt test holds its arguments. Real ones pass 300 characters.
+NodeId = Annotated[str, StringConstraints(pattern=r"^\S+$", max_length=1000)]
+Read = Callable[[Path, str], str]
 
 
 class IncidentInfo(Strict):
@@ -182,11 +186,11 @@ class TelemetryOffsets(Strict):
 class ManifestNode(Strict):
     """A dbt node. Never its SQL, comments or description."""
 
-    unique_id: Name
+    unique_id: NodeId
     name: Name
     schema_name: Annotated[Name | None, Field(alias="schema")]
     resource_type: Name
-    depends_on: tuple[Name, ...]
+    depends_on: tuple[NodeId, ...]
     columns: tuple[Name, ...]
 
 
@@ -263,10 +267,11 @@ class Evidence:
         return int(match[3]) <= len(lines)
 
 
-def load_evidence(root: Path, incident_id: str) -> Evidence:
+def load_evidence(root: Path, incident_id: str, read: Read = read_text) -> Evidence:
     """Load ``<root>/<incident_id>/evidence/`` and nothing beside it.
 
     An empty file means "there was nothing"; a missing one is an error.
+    Agent code calls ``Gate.evidence()``, which reads each file through the gate.
     """
     check_incident_id(incident_id)
     folder = root / incident_id / "evidence"
@@ -280,7 +285,7 @@ def load_evidence(root: Path, incident_id: str) -> Evidence:
 
     info = parse(
         IncidentInfo,
-        read_text(folder / "incident.json", f"{where}/incident.json"),
+        read(folder / "incident.json", f"{where}/incident.json"),
         f"{where}/incident.json",
     )
     if info.incident_id != incident_id:
@@ -289,14 +294,18 @@ def load_evidence(root: Path, incident_id: str) -> Evidence:
     records = {}
     for name, model in RECORDS.items():
         file = f"{where}/{name}.jsonl"
-        lines = lines_of(read_text(folder / f"{name}.jsonl", file))
+        lines = lines_of(read(folder / f"{name}.jsonl", file))
         records[name] = tuple(
             parse(model, line, f"{file} line {n}") for n, line in enumerate(lines, start=1)
         )
-    return Evidence(info=info, log_lines=_load_logs(folder, where, records["logs"]), **records)
+    return Evidence(
+        info=info, log_lines=_load_logs(folder, where, records["logs"], read), **records
+    )
 
 
-def _load_logs(folder: Path, where: str, index: Sequence[LogFile]) -> dict[str, tuple[str, ...]]:
+def _load_logs(
+    folder: Path, where: str, index: Sequence[LogFile], read: Read
+) -> dict[str, tuple[str, ...]]:
     logs: dict[str, tuple[str, ...]] = {}
     files: set[str] = set()
     # Git keeps no empty folder, so without logs it may be absent.
@@ -307,7 +316,7 @@ def _load_logs(folder: Path, where: str, index: Sequence[LogFile]) -> dict[str, 
         if log.name in logs:
             raise FormatError(f"{where}/logs.jsonl line {n}: name: is used twice")
         file = f"{log.name}.log"
-        logs[log.name] = tuple(lines_of(read_text(folder / "logs" / file, f"{where}/logs/{file}")))
+        logs[log.name] = tuple(lines_of(read(folder / "logs" / file, f"{where}/logs/{file}")))
         if len(logs[log.name]) > log.total_lines:
             raise FormatError(f"{where}/logs.jsonl line {n}: total_lines: the file has more lines")
     if extra := sorted(files - {f"{name}.log" for name in logs}):
