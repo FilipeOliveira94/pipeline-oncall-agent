@@ -18,7 +18,12 @@ from pipeline_oncall_agent import cli
 from pipeline_oncall_agent.model import limits, spending
 from pipeline_oncall_agent.model.errors import PaidRunError, SpendingLimit
 from pipeline_oncall_agent.model.limits import Stage
-from pipeline_oncall_agent.model.spending import Spending, spending_by_stage
+from pipeline_oncall_agent.model.spending import (
+    RunSpending,
+    Spending,
+    spending_by_stage,
+    spending_of_run,
+)
 
 
 def _spent(stage: Stage = Stage.DRY) -> Decimal:
@@ -131,7 +136,7 @@ def test_a_cost_over_its_reservation_is_recorded_and_stops_the_run() -> None:
     assert _spent() == Decimal("0.3")
 
 
-RESERVED = '{"request": 1, "event": "reserved", "usd": "1", "stage": "dry"}\n'
+RESERVED = '{"request": 1, "event": "reserved", "usd": "1", "stage": "dry", "run": "r"}\n'
 SETTLED = '{"request": 1, "event": "settled", "usd": "0.5"}\n'
 BROKEN = {
     "a line cut short": RESERVED + '{"request": 1, "eve',
@@ -139,6 +144,7 @@ BROKEN = {
     "an empty line": RESERVED + "\n",
     "not JSON objects": "[]\n",
     "an unknown stage": RESERVED.replace("dry", "free"),
+    "no name of the run": RESERVED.replace(', "run": "r"', ""),
     "an unknown event": RESERVED + SETTLED.replace("settled", "refunded"),
     "a negative cost": RESERVED + SETTLED.replace("0.5", "-9"),
     "no number": RESERVED + SETTLED.replace("0.5", "NaN"),
@@ -166,6 +172,16 @@ def test_the_lines_of_the_test_above_are_right_when_not_broken(record) -> None:
     record.parent.mkdir()
     record.write_text(RESERVED + SETTLED)
     assert _spent() == Decimal("0.5")
+
+
+def test_what_one_run_has_spent(record) -> None:
+    assert spending_of_run("r") == RunSpending(Decimal(0), Decimal(0), 0, 0)
+    assert not record.exists()
+    _spend(Stage.DRY, "0.5")
+    _spend(Stage.DEVELOPMENT, "0.25")
+    Spending(Stage.DRY, "r").reserve(Decimal("0.125"), SONNET)
+    Spending(Stage.DRY, "r2").reserve(Decimal(1), SONNET)
+    assert spending_of_run("r") == RunSpending(Decimal("0.75"), Decimal("0.125"), 1, 3)
 
 
 def _python(code: str, *arguments: str, env: dict[str, str] | None = None):
