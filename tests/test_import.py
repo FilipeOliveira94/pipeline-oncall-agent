@@ -15,6 +15,7 @@ MAY_LOAD = {"evidence.py", "gate.py"}
 # Files outside the evidence: the spending record. A new reader is added here on purpose.
 MAY_READ = {"evidence.py", "gate.py", "schema.py", "model/spending.py"}
 READERS = {"open", "read_text", "read_bytes", "iterdir", "glob", "rglob", "listdir", "walk"}
+READERS |= {"scandir", "getline", "getlines"}
 
 
 def test_package_imports() -> None:

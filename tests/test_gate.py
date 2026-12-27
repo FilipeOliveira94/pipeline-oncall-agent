@@ -290,7 +290,8 @@ def test_evidence_of_the_incident_loads_through_the_gate(monkeypatch) -> None:
         Gate, "read", lambda self, source, path: read.append(path) or original(self, source, path)
     )
     assert Gate(root, OURS).evidence() == load_evidence(root / "incidents", OURS)
-    assert set(read) == ALLOWED["repo"]
+    # incident.json comes first, to refuse a link, and again from the loader.
+    assert sorted(read) == sorted([*ALLOWED["repo"], f"{EVIDENCE}/incident.json"])
 
 
 def test_missing_evidence_is_missing_and_not_refused(tree: Path) -> None:
