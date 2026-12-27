@@ -58,22 +58,19 @@ class Recorded:
         return Found(records, found.total, missing=found.missing)
 
     def service_logs(self, service: str) -> Found[Record]:
-        def started(numbered: tuple[int, LogFile]) -> dt.datetime:
-            return numbered[1].source.started_at
+        def started(numbered: tuple[int, ServiceSource]) -> dt.datetime:
+            return numbered[1].started_at
 
-        logs = [
-            (n, log)
+        starts = [
+            (n, log.source)
             for n, log in enumerate(self._evidence.logs, start=1)
-            if isinstance(log.source, ServiceSource) and log.source.service == service
+            if isinstance(log.source, ServiceSource)
+            and log.source.service == service
+            # One item per start, also when its log is in several files.
+            and self._logs(log.source)[0] is log
         ]
-        # One item per start, also when its log is in several files.
-        logs = [
-            (n, log.model_copy(update={"total_lines": sum(f.total_lines for f in files)}))
-            for n, log in logs
-            if (files := self._logs(log.source))[0] is log
-        ]
-        logs.sort(key=started, reverse=True)
-        return self._found("logs", logs, "the recording has no log of such a service")
+        starts.sort(key=started, reverse=True)
+        return self._found("logs", starts, "the recording has no log of such a service")
 
     def lines(self, source: TaskSource | ServiceSource) -> Found[RawLine]:
         logs = self._logs(source)

@@ -77,7 +77,7 @@ def content(collectors: Collectors) -> dict[str, object]:
             assert log["missing"] is not task.fields["has_log"]
             found[f"log {dag_id} {named}"] = log
     starts = collectors.service_logs("telemetry-bronze").items
-    found["starts"] = [start.fields["source"] for start in starts]
+    found["starts"] = [start.fields for start in starts]
     found["stream"] = log_content(collectors.read_log(STREAM))
     return found
 
@@ -113,7 +113,6 @@ def test_ids_of_a_service_log_stay_when_an_old_hour_is_deleted(platform: Platfor
     collectors = Collectors(platform.live(gate()))
     (start,) = collectors.service_logs("telemetry-bronze").items
     assert (start.id, start.link) == ("logs:telemetry-bronze/20261218T080000Z", f"s3://{START}/")
-    assert start.fields["files"] == 3
     before = collectors.read_log(STREAM).lines
     assert [line.text[:5] for line in before] == [
         "09:00", "09:01", "10:00", "10:01", "11:00", "11:01",
@@ -135,7 +134,7 @@ def test_a_start_in_another_spelling_and_an_odd_object(platform: Platform) -> No
     }
     platform.page = 2
     result = Collectors(platform.live(gate())).service_logs("telemetry-bronze")
-    starts = [item.fields["source"]["started_at"] for item in result.items]
+    starts = [item.fields["started_at"] for item in result.items]
     assert starts == ["2026-12-19T08:00:00Z", "2026-12-18T08:00:00Z"]
     assert result.left_out == ("2 other objects are not shown",)
     assert sum(request.startswith("GET buckets") for request in platform.requests) == 2
@@ -190,6 +189,7 @@ def test_what_is_not_there_is_missing(platform: Platform, collectors: Collectors
 ASK_AIRFLOW: Callable[[Collectors], object] = lambda c: c.list_runs()  # noqa: E731
 ASK_MINIO: Callable[[Collectors], object] = lambda c: c.read_log(DBT)  # noqa: E731
 ASK_LIST: Callable[[Collectors], object] = lambda c: c.read_log(STREAM)  # noqa: E731
+ASK_TASKS: Callable[[Collectors], object] = lambda c: c.run_states(TRANSFORM, RUN)  # noqa: E731
 DOWN = "http://CANARY-address"
 
 
@@ -207,6 +207,8 @@ DOWN = "http://CANARY-address"
         (ASK_LIST, f"<html>{PLANTED}", "MinIO: returned an error", 3),
         (ASK_MINIO, (403, "AccessDenied"), "MinIO: refused the login or the read", 1),
         (ASK_MINIO, (404, "NoSuchBucket"), "MinIO: has no such bucket", 1),
+        (ASK_TASKS, (404, "NoSuchBucket"), "MinIO: has no such bucket", 3),  # After Airflow's two.
+        (ASK_MINIO, ValueError(DOWN), "MinIO: returned an error", 1),
         (ASK_MINIO, (500, "InternalError"), "MinIO: returned an error", 3),
         (ASK_MINIO, EndpointConnectionError(endpoint_url=DOWN), "MinIO: does not answer", 3),
     ],
@@ -215,7 +217,7 @@ def test_a_source_that_cannot_be_read_is_an_error_without_its_text(
     platform: Platform, monkeypatch, ask, failure, message: str, requests: int
 ) -> None:
     monkeypatch.setattr("time.sleep", lambda _: None)
-    platform.airflow_fails = platform.minio_fails = failure
+    setattr(platform, "airflow_fails" if ask is ASK_AIRFLOW else "minio_fails", failure)
     with pytest.raises(SourceError) as error:
         ask(Collectors(platform.live(gate())))
     assert str(error.value) == message
@@ -252,13 +254,15 @@ def test_an_answer_in_another_form_names_the_field(platform, change, error: str)
 
 
 def test_no_planted_field_and_no_password_comes_out(platform: Platform) -> None:
-    live = platform.live(gate())
     assert PLANTED in json.dumps(platform.runs) and PLANTED in json.dumps(platform.attempts)
-    everything = repr(content(Collectors(live))) + repr(vars(live))
-    assert "CANARY" not in everything
-    with pytest.raises(ValueError) as error:
-        AirflowApi(gate(), f"http://viewer:{PASSWORD}@airflow", "viewer", PASSWORD)
-    assert PASSWORD not in str(error.value)
+    assert "CANARY" not in repr(content(Collectors(platform.live(gate()))))
+    for client in (AirflowApi, Buckets):
+        with pytest.raises(ValueError, match="must not have a login in it") as error:
+            client(gate(), f"http://viewer:{PASSWORD}@host", "viewer", PASSWORD)
+        assert PASSWORD not in str(error.value)
+    with pytest.raises(SourceError, match="MinIO: returned an error") as error:
+        Buckets(gate(), "http://CANARY_host", "key", PASSWORD)
+    assert error.value.__context__ is None
 
 
 def test_a_long_log_without_line_breaks_and_with_odd_bytes(platform: Platform) -> None:

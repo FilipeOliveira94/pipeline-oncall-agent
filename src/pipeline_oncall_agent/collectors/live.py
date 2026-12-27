@@ -53,14 +53,11 @@ class Live:
             Record(
                 f"logs:{service}/{folder}",
                 f"s3://{SERVICE_LOGS}/{service}/{folder}/",
-                {
-                    "source": ServiceSource(
-                        kind="service", service=service, started_at=started
-                    ).model_dump(mode="json"),
-                    "files": len(files),
-                },
+                ServiceSource(kind="service", service=service, started_at=started).model_dump(
+                    mode="json"
+                ),
             )
-            for (started, folder), files in sorted(starts.items(), reverse=True)
+            for started, folder in sorted(starts, reverse=True)
         ]
         missing = None if records else "MinIO has no log of this service"
         return Found(records, len(records), notes, missing)

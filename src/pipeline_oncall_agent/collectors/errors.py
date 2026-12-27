@@ -7,3 +7,9 @@ class SourceError(Exception):
     Says which source and what happened, never the text of its answer or of a library's
     error: those can quote a login or a row value.
     """
+
+
+def without_login(address: str) -> str:
+    if "@" in address:
+        raise ValueError("the address of a source must not have a login in it")
+    return address

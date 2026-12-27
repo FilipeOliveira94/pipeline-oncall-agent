@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from pipeline_oncall_agent.collectors.errors import SourceError
+from pipeline_oncall_agent.collectors.errors import SourceError, without_login
 from pipeline_oncall_agent.evidence import AirflowRun, AirflowTask
 from pipeline_oncall_agent.gate import Gate, Source
 from pipeline_oncall_agent.schema import Strict, parse
@@ -24,9 +24,7 @@ class AirflowApi:
         password: str,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
-        if "@" in address:  # It becomes a part of every link.
-            raise ValueError("the address of Airflow must not have a login in it")
-        self.address = address.rstrip("/")
+        self.address = without_login(address).rstrip("/")  # It becomes a part of every link.
         self._gate = gate
         self._login = {"username": user, "password": password}
         self._token = ""
@@ -37,8 +35,11 @@ class AirflowApi:
 
     def runs(self, dag_id: str | None, state: str | None) -> tuple[int, Iterator[AirflowRun]]:
         """How many there are, and the runs, newest first. A page is asked for when needed."""
-        name = f"api/v2/dags/{dag_id or '~'}/dagRuns"
-        params = {"order_by": ["-run_after", "-id"], **({"state": state} if state else {})}
+        name = f"api/v2/dags/{'~' if dag_id is None else dag_id}/dagRuns"
+        # As in a recording: Postgres puts the runs that have not started first.
+        params: dict[str, Any] = {"order_by": ["-start_date", "-id"]}
+        if state is not None:
+            params["state"] = state
         first = self._page(name, "dag_runs", params, 0)
         return first[0], self._runs(name, params, first)
 
@@ -109,7 +110,7 @@ class AirflowApi:
         url = f"{self.address}/{quote(name, safe='/~')}"
         try:
             return self._client.request(method, url, **options)
-        except (httpx2.HTTPError, httpx2.InvalidURL):
+        except (httpx2.HTTPError, httpx2.InvalidURL, ValueError):
             pass
         # Outside the except block: the original error, which has the request, is not chained.
         raise SourceError("Airflow: does not answer")

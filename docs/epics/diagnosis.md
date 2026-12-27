@@ -32,6 +32,7 @@ With the plan of POA-9, of 2026-12-27:
 - **POA-9 is two PRs:** the interface, the log reader and recordings first; then the gate's new names and the live side, with `boto3` as a new dependency for MinIO.
 - **"Not there" and "cannot be read" are different answers.** A run or log that the platform does not have is `missing` in the result. A refused login, a server that is down or an answer cut short raises `SourceError`, so an outage of the platform's API never looks like a run without logs.
 - **A live id names the thing, not its place in a list:** `airflow_tasks:<dag>/<run>/<task>/<try>`, `logs:<service>/<start>/<hour>:<line>`. The ids of a stream's log stay the same when its oldest hours are deleted.
+- **Both backends give the same fields.** A start of a service is only its source, without the line count that a recording has, because counting live would mean reading every file.
 - **The live side is tested against stand-ins** (`tests/platform_standin.py`), filled from the recorded incidents, so both backends have to give the same content. POA-14 has the checks for the real stack.
 
 ## Reports

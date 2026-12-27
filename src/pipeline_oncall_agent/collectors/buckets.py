@@ -7,14 +7,13 @@ from boto3.session import Session
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from pipeline_oncall_agent.collectors.errors import SourceError
+from pipeline_oncall_agent.collectors.errors import SourceError, without_login
 from pipeline_oncall_agent.gate import Gate, Refused, Source
 
 _CHUNK = 1 << 16
 # A longer line is cut, so a log without line breaks does not fill the memory.
 _LONGEST_LINE = 1 << 20
-_NOT_THERE = {"NoSuchKey", "404"}
-_REFUSED = {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "401", "403"}
+_REFUSED = {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"}
 
 
 class Buckets:
@@ -23,9 +22,10 @@ class Buckets:
     def __init__(self, gate: Gate, address: str, access_key: str, secret_key: str) -> None:
         self._gate = gate
         # With its own login, or boto3 would look for one on this computer.
-        self._client = Session().client(
+        self._client = self._call(
+            Session().client,
             "s3",
-            endpoint_url=address,
+            endpoint_url=without_login(address),
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
             region_name="us-east-1",
@@ -40,7 +40,12 @@ class Buckets:
 
     def has(self, name: str) -> bool:
         bucket, key = self._checked(name)
-        return self._call(self._client.head_object, Bucket=bucket, Key=key) is not None
+        # Not a HEAD: its 404 has no text, so a missing bucket would be a missing object.
+        answer = self._call(self._client.get_object, Bucket=bucket, Key=key)
+        if answer is None:
+            return False
+        answer["Body"].close()  # Unread.
+        return True
 
     def names(self, prefix: str) -> tuple[list[str], int]:
         """The names below a prefix, sorted, and how many the gate refused."""
@@ -90,8 +95,10 @@ class Buckets:
             code = str(error.response.get("Error", {}).get("Code"))
         except BotoCoreError:
             code = ""
+        except Exception:  # boto3 lets some through, with the address or a part of the answer.
+            code = "unknown"
         # Outside the except block: the original error is not chained.
-        if code in _NOT_THERE:
+        if code == "NoSuchKey":
             return None
         if code in _REFUSED:
             raise SourceError("MinIO: refused the login or the read")

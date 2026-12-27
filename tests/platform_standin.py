@@ -7,7 +7,7 @@ every field that the agent may not take.
 import io
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC
 from urllib.parse import parse_qs, unquote, urlsplit
 from xml.sax.saxutils import escape
 
@@ -89,7 +89,7 @@ class Platform:
         query = parse_qs(request.url.query.decode())
         match path.split("/")[3:]:
             case [dag, "dagRuns"]:
-                assert query["order_by"] == ["-run_after", "-id"]
+                assert query["order_by"] == ["-start_date", "-id"]
                 rows = [row for row in self.runs if dag in ("~", row["dag_id"])]
                 rows = [row for row in rows if row["state"] in query.get("state", [row["state"]])]
                 rows.sort(key=lambda row: row["start_date"] or "9", reverse=True)
@@ -122,22 +122,18 @@ class Platform:
         if "list-type" in query:
             name = f"{name.rstrip('/')}/{query['prefix'][0]}"
         self.requests.append(f"{request.method} buckets:{name}")
-        assert request.method in ("GET", "HEAD"), "the agent only reads"
+        assert request.method == "GET", "the agent only reads"
         if isinstance(self.minio_fails, Exception):
             raise self.minio_fails
         if isinstance(self.minio_fails, str):
-            return self._xml(200, self.minio_fails)
-        if self.minio_fails:
-            status, code = self.minio_fails
-            return self._xml(
-                status, f"<Error><Code>{code}</Code><Message>{PLANTED}</Message></Error>"
-            )
+            return _answer(200, self.minio_fails.encode())
+        status, code = self.minio_fails or (404, "NoSuchKey")
+        if self.minio_fails or ("list-type" not in query and name not in self.objects):
+            text = f"<Error><Code>{code}</Code><Message>{PLANTED}</Message></Error>"
+            return _answer(status, text.encode())
         if "list-type" in query:
             return self._listing(name, int(query.get("continuation-token", ["0"])[0]))
-        if name not in self.objects:
-            return self._xml(404, "<Error><Code>NoSuchKey</Code></Error>")
-        body = self.objects[name] if request.method == "GET" else b""
-        return _answer(200, body, len(self.objects[name]))
+        return _answer(200, self.objects[name])
 
     def _listing(self, prefix: str, start: int) -> AWSResponse:
         bucket = prefix.split("/")[0]
@@ -147,16 +143,12 @@ class Platform:
         end = start + self.page
         more = f"<NextContinuationToken>{end}</NextContinuationToken>" if end < len(names) else ""
         inside = f"<Name>{bucket}</Name>{contents}{more}"
-        return self._xml(200, f"<ListBucketResult>{inside}</ListBucketResult>")
-
-    def _xml(self, status: int, text: str) -> AWSResponse:
-        return _answer(status, text.encode(), len(text.encode()))
+        return _answer(200, f"<ListBucketResult>{inside}</ListBucketResult>".encode())
 
 
-def _answer(status: int, body: bytes, length: int) -> AWSResponse:
+def _answer(status: int, body: bytes) -> AWSResponse:
     class Raw(io.BytesIO):
         def stream(self, *_: object, **__: object):
             yield self.read()
 
-    headers = {"Content-Length": str(length), "Date": datetime.now(UTC).isoformat()}
-    return AWSResponse(MINIO, status, headers, Raw(body))
+    return AWSResponse(MINIO, status, {"Content-Length": str(len(body))}, Raw(body))
