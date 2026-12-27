@@ -1,0 +1,65 @@
+{
+  "incident_id": "INC-12d5",
+  "scenario": 19,
+  "kind": "stream",
+  "question": "Why is the newest reading in Bronze hours old?",
+  "cause": "stream_stopped",
+  "object": {
+    "kind": "service",
+    "name": "telemetry-bronze"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The hourly check says that the stream made no progress.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "telemetry_bronze_hourly.landing_report",
+          "pattern": "telemetry_landing: STALE \\w+: last progress"
+        },
+        {
+          "file": "telemetry_offsets",
+          "where": {
+            "dataset": [
+              "readings",
+              "health",
+              "alerts",
+              "gateway"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The landing report still shows the last position that the stream saved.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "telemetry_offsets",
+          "where": {
+            "dataset": "readings"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "telemetry_bronze_hourly.landing_report",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_telemetry__*",
+    "silver.bioguardia_telemetry__*"
+  ],
+  "needs": [
+    "ODP-219",
+    "ODP-220"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-10",
+    "parameters": {
+      "stopped_hours": 2,
+      "signal": "SIGTERM"
+    }
+  }
+}

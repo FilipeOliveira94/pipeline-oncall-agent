@@ -1,0 +1,60 @@
+{
+  "incident_id": "INC-c7aa",
+  "scenario": 3,
+  "kind": "drop_not_delivered",
+  "question": "Why do the incident marts have no data from 29 November?",
+  "cause": "drop_not_delivered",
+  "object": {
+    "kind": "task",
+    "name": "ingest_bioguardia_ops.wait_for_drop"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The drop was not there at its deadline.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.wait_for_drop",
+          "pattern": "stage=drop_status export_date=2026-11-29 .*status=overdue"
+        },
+        {
+          "log": "ingest_bioguardia_ops.wait_for_drop",
+          "pattern": "error_type=drop_overdue\\b"
+        }
+      ]
+    },
+    {
+      "fact": "The task ingest_bioguardia_ops.wait_for_drop failed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "ingest_bioguardia_ops",
+            "task_id": "wait_for_drop",
+            "state": "failed"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "ingest_bioguardia_ops.wait_for_drop",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-219"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-11-29",
+    "parameters": {
+      "source": "bioguardia_ops",
+      "hours_past_the_deadline": 12
+    }
+  }
+}

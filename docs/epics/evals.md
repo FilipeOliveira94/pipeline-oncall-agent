@@ -9,14 +9,14 @@ The recorded incidents, answers and runs that measure the agent's accuracy.
 
 ## Decisions
 
-All of 2026-12-26, approved by Filipe with the plan of the repository setup PR.
+All of 2026-12-26, approved by Filipe with the plan of the repository setup PR. The plan of POA-6 changed two of them, as marked.
 
 - **Scoring by plain code, no model as judge.** The cause comes from a closed list, so a comparison settles it. A judge would need its own evaluation first.
 - **24 incidents: two of each of ten failure kinds, and four healthy runs.** Half are for development and half are kept aside. Nothing is trained, so development needs one of each kind, and the half with the published number should not be the small one.
-- **At least 10 of the 20 failures are `indirect`:** the last 200 lines of the failing task do not name the cause. The platform's rejection messages already name the broken file, so a benchmark made only of those would prove that the log is good, not the agent.
+- **Some failures are `indirect`:** the last 200 lines of the failing task do not name the cause. The platform's rejection messages already name the broken file, so a benchmark made only of those would prove that the log is good, not the agent. The first target was 10 of the 20 failures. Since POA-6 we expect 7, and the report gives the number that the recordings measure.
 - **Kept-aside incidents stay out of the repo until the final run.** The repo holds their ids and salted hashes. They run once. Their files are then committed, so CI can score the published number again. From then on the set is public, and a later version needs new incidents for a comparable number.
 - **Their supporting evidence is found by a script.** The catalogue has a rule for each incident, and the recorder turns it into evidence ids, so no agent has to read the folder.
-- **Recording waits for ODP-54 and ODP-57,** because both change what a log and a lineage event look like. Three pilot incidents, outside the 24, come first.
+- **Recording waits for ODP-54 and ODP-57,** because both change what a log and a lineage event look like. Since POA-6, the landing incidents also wait for ODP-219, and the stream ones for ODP-219 and ODP-220. Three pilot incidents, outside the 24, come first.
 - **Recording uses its own Compose stack** on fresh volumes, scale 0.1, with seeds other than 7: the dates and tables that seed 7 breaks are in the platform's public docs. Never the history stack of `governed-metrics-mcp`.
 - **Two baselines:** regex rules over the last 200 log lines, and the same model with those lines and no tools.
 - **Three runs per incident in the final run.** The report shows each run, the mean and the worst, and writes "9 of 12", not only a percentage.
@@ -28,6 +28,14 @@ With the plan of POA-4, also approved by Filipe on 2026-12-26 ([incident format]
 - **The object at fault is what has to be fixed:** the table for data problems (for an open check, the table whose check is open), the service for outages, refused logins and the stream, the task for a late drop and for a lack of memory or disk. A failed task is easy to read from the log, so accepting it for a data problem would raise the score.
 - **One fact may have several accepted evidence ids,** such as the failure line in the log and its `step_runs` row. Recall counts facts and precision counts ids. This gives more generous numbers than a flat list, and the report says so.
 - **The causes have tie-breaks,** because two can fit. They are in `causes.py` and go into the agent's prompt with the list.
+
+With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios](../incident-format.md#the-catalogue)):
+
+- **4 of the 12 kept-aside incidents are hard,** so the published number says something about more than easy logs. Reading the platform's code showed that most of the first 20 failures were easy, so six scenarios were replaced.
+- **The draw is random within rules:** one of each pair of failures and two healthy runs per half, and exactly 4 of the 7 hard failures aside. Each half has its own simulator seed.
+- **Affected tables are the Gold tables that stay old or wrong** because of the failure. For a healthy run there are none.
+- **When a contract type changes and nothing is rebuilt, the object is the Gold mart whose type test fails.** It is the first table where the problem shows.
+- **A rejected drop has the cause of its rejection, also when the landing succeeds.** The new tie-break in `causes.py` says so. Without it, "healthy" could be a right answer to a corrected export that never landed.
 
 With the plan of POA-5, also approved by Filipe on 2026-12-26:
 
@@ -71,6 +79,9 @@ None yet.
 - Most failures are planted or injected, by the same person and the same kind of coding agent that built the benchmark. Reports say so and show every wrong diagnosis.
 - The hashes prove that a kept-aside answer did not change. They do not make it secret: POA-6 lists all 24 scenarios, so once the development half is committed, anyone can work out which ones are kept aside, the thread that tunes the agent included. The cause, and often the object at fault, follow from the scenario. What stays hidden is the evidence, the dates and the settings. The final README says so.
 - With 12 kept-aside incidents, one answer moves the result by 8 points.
+- Five incidents fail in the same hourly check with the same words, and four of the seven hard ones depend on the stream. A weakness there weighs more than one incident.
+- What each scenario looks like comes from reading the platform's code, not from a run. The recordings may correct an entry, always with a public reason.
+- The private folder is on one PC and has no copy. If it is lost, a new half has to be written and drawn.
 
 ## Risks
 

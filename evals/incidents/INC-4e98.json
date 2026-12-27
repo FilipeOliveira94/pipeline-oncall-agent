@@ -1,0 +1,62 @@
+{
+  "incident_id": "INC-4e98",
+  "scenario": 14,
+  "kind": "credential_rejected",
+  "question": "Silver has the data of 16 December and Gold does not. Why?",
+  "cause": "credential_rejected",
+  "object": {
+    "kind": "service",
+    "name": "trino"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "Trino refused the login of the dbt step.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "transform_lakehouse.dbt_build",
+          "pattern": "event=step_failed .*error_type=trino_login\\b"
+        },
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "dbt-build",
+            "status": "failed",
+            "error_type": "trino_login"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The Silver step of the run finished.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "silver",
+            "status": "ran"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "transform_lakehouse.dbt_build",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-16",
+    "parameters": {
+      "rotated_after_task": "transform_lakehouse.silver_checks"
+    }
+  }
+}

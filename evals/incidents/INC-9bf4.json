@@ -1,0 +1,75 @@
+{
+  "incident_id": "INC-9bf4",
+  "scenario": 15,
+  "kind": "transform_defect",
+  "question": "bioguardia_operations.mart_bioguardia_alert_response has far fewer rows since the build of 13 December. What happened?",
+  "cause": "transform_defect",
+  "object": {
+    "kind": "table",
+    "name": "bioguardia_operations.mart_bioguardia_alert_response"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The mart's rows fell from one build to the next.",
+      "names_cause": true,
+      "searches": [
+        {
+          "file": "dataset_runs",
+          "where": {
+            "layer": "gold",
+            "source_id": "bioguardia_operations",
+            "dataset": "mart_bioguardia_alert_response"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The Silver table that it reads did not shrink.",
+      "names_cause": true,
+      "searches": [
+        {
+          "file": "dataset_runs",
+          "where": {
+            "layer": "silver",
+            "source_id": "bioguardia_ops",
+            "dataset": "deforestation_alerts"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The dbt step finished without an error.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "dbt-build",
+            "status": "ran"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": null,
+  "expected_difficulty": "indirect",
+  "affected_from": [
+    "bioguardia_operations.mart_bioguardia_alert_response"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-13",
+    "parameters": {
+      "schema": "bioguardia_operations",
+      "model": "mart_bioguardia_alert_response",
+      "source_table": "deforestation_alerts",
+      "change": "inner join to incidents in place of the left join",
+      "good_builds_before": 1
+    }
+  }
+}

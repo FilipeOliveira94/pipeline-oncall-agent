@@ -1,0 +1,62 @@
+{
+  "incident_id": "INC-178c",
+  "scenario": 10,
+  "kind": "service_down",
+  "question": "Why are there no new sensor readings in Bronze?",
+  "cause": "service_unavailable",
+  "object": {
+    "kind": "service",
+    "name": "kafka"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The stream service could not reach Kafka.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "telemetry-bronze",
+          "pattern": "error_type=kafka_unavailable\\b"
+        }
+      ]
+    },
+    {
+      "fact": "The hourly check says that the stream made no progress.",
+      "names_cause": false,
+      "searches": [
+        {
+          "log": "telemetry_bronze_hourly.landing_report",
+          "pattern": "telemetry_landing: STALE \\w+: last progress"
+        },
+        {
+          "file": "telemetry_offsets",
+          "where": {
+            "dataset": [
+              "readings",
+              "health",
+              "alerts",
+              "gateway"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "telemetry_bronze_hourly.landing_report",
+  "expected_difficulty": "indirect",
+  "affected_from": [
+    "bronze.bioguardia_telemetry__*",
+    "silver.bioguardia_telemetry__*"
+  ],
+  "needs": [
+    "ODP-219",
+    "ODP-220"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-12",
+    "parameters": {
+      "hours_down": 3
+    }
+  }
+}

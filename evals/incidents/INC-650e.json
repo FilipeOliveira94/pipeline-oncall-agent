@@ -1,0 +1,70 @@
+{
+  "incident_id": "INC-650e",
+  "scenario": 5,
+  "kind": "contract_mismatch",
+  "question": "The agency sent a corrected export of 14 December. Why do our tables still show the old values for that day?",
+  "cause": "contract_mismatch",
+  "object": {
+    "kind": "table",
+    "name": "bronze.bioguardia_ops__planting_lots"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The columns of a file in the corrected version are not those of its contract.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "bioguardia_ops 2026-12-14 v2: planting_lots schema version \\d+ does not match contract version"
+        }
+      ]
+    },
+    {
+      "fact": "The landing rejected the corrected version and finished.",
+      "names_cause": false,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "stage=lookback_rejected .*rejected=2026-12-14-v2"
+        },
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "stage=land_finished .*lookback_rejected=2026-12-14-v2"
+        }
+      ]
+    },
+    {
+      "fact": "The first version of that day is the one that landed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "extract_coverage",
+          "where": {
+            "source_id": "bioguardia_ops",
+            "execution_id": "2026-12-14-v1"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": null,
+  "expected_difficulty": "indirect",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-219"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-19",
+    "parameters": {
+      "corrected_date": "2026-12-14",
+      "table": "planting_lots",
+      "extra_column": "review_flag"
+    }
+  }
+}
