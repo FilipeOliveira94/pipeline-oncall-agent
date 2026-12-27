@@ -113,8 +113,8 @@ class Entry(Strict):
     # An estimate. POA-14 measures it: direct when an id of a fact that names the
     # cause is within the last 200 lines of the failing task's log.
     expected_difficulty: Literal["direct", "indirect"] | None
-    # Affected: these tables and every Gold table downstream of them, without the ones
-    # that already hold good data. The steps are in docs/incident-format.md.
+    # Affected, in any layer: these tables and every Gold table downstream of them,
+    # without the ones whose data is good. The steps are in docs/incident-format.md.
     affected_from: tuple[TablePattern, ...]
     needs: tuple[OdpIssue, ...]
     settings: Settings
