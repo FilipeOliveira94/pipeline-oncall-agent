@@ -1,0 +1,63 @@
+{
+  "incident_id": "INC-488e",
+  "scenario": 22,
+  "kind": "healthy",
+  "question": "The severity of some incidents of 5 December changed three days later. Is something wrong?",
+  "cause": "healthy",
+  "object": null,
+  "origin": "normal",
+  "facts": [
+    {
+      "fact": "A second version of that day's drop landed and replaced the first.",
+      "names_cause": false,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "stage=land_finished .* landed=\\S*2026-12-05-v2"
+        },
+        {
+          "file": "extract_coverage",
+          "where": {
+            "source_id": "bioguardia_ops",
+            "execution_id": "2026-12-05-v2"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The Gold build finished.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "dbt-build",
+            "status": "ran"
+          }
+        },
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "transform_lakehouse",
+            "task_id": "dbt_build",
+            "state": "success"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": null,
+  "expected_difficulty": null,
+  "affected_from": [],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-08",
+    "parameters": {
+      "replaced_date": "2026-12-05"
+    }
+  }
+}

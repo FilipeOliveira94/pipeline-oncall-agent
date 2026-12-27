@@ -1,0 +1,60 @@
+{
+  "incident_id": "INC-43f0",
+  "scenario": 18,
+  "kind": "open_check",
+  "question": "New dummyjson_products data landed on 7 December. Why is catalog_commerce.mart_catalog_prices still the old one?",
+  "cause": "blocked_by_open_check",
+  "object": {
+    "kind": "table",
+    "name": "silver.bioguardia_ops__deforestation_alerts"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The Silver check of a table of another source failed.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "transform_lakehouse.silver_checks",
+          "pattern": "silver check failed: bioguardia_ops\\.deforestation_alerts\\b"
+        }
+      ]
+    },
+    {
+      "fact": "The task dbt_build did not run because an earlier one failed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "transform_lakehouse",
+            "task_id": "dbt_build",
+            "state": "upstream_failed"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "transform_lakehouse.silver_checks",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*",
+    "silver.dummyjson_products__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-07",
+    "parameters": {
+      "layer": "silver",
+      "table": "deforestation_alerts",
+      "rows_repeated": 8,
+      "other_source": "dummyjson_products",
+      "other_mart": "catalog_commerce.mart_catalog_prices"
+    }
+  }
+}

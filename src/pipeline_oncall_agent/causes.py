@@ -69,7 +69,8 @@ CAUSES: dict[Cause, CauseInfo] = {
     ),
     Cause.INVALID_RECORDS: CauseInfo(
         "The file is intact and its structure is right, but its records break a rule on values, "
-        "keys or counts (the declared count included), and a step fails for it.",
+        "keys or counts (the declared count included), and a step fails or the drop is rejected "
+        "for it.",
         "Two records with the same primary key stop the load.",
         "A number column arrives as text: contract_mismatch.",
         ("table",),
@@ -138,4 +139,6 @@ TIE_BREAKS: tuple[str, ...] = (
     "down, a refused login, no memory), that cause wins. A plain stop signal is not a reason.",
     "contract_mismatch wins over transform_defect when the code would work on data that follows "
     "the contract.",
+    "A rejected drop has the cause of its rejection, also when the landing task succeeds. It is "
+    "not healthy.",
 )

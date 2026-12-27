@@ -1,0 +1,61 @@
+{
+  "incident_id": "INC-f145",
+  "scenario": 21,
+  "kind": "healthy",
+  "question": "Did the operations data of 6 December go through without a problem?",
+  "cause": "healthy",
+  "object": null,
+  "origin": "normal",
+  "facts": [
+    {
+      "fact": "The drop of the day landed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "stage=land_finished .* landed=2026-12-06-v1"
+        },
+        {
+          "file": "extract_coverage",
+          "where": {
+            "source_id": "bioguardia_ops",
+            "execution_id": "2026-12-06-v1"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The Gold build finished.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "dbt-build",
+            "status": "ran"
+          }
+        },
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "transform_lakehouse",
+            "task_id": "dbt_build",
+            "state": "success"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": null,
+  "expected_difficulty": null,
+  "affected_from": [],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-06",
+    "parameters": {}
+  }
+}

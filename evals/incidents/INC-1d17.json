@@ -1,0 +1,55 @@
+{
+  "incident_id": "INC-1d17",
+  "scenario": 2,
+  "kind": "broken_file",
+  "question": "Why did the operations export of 18 December not reach the lakehouse?",
+  "cause": "file_missing",
+  "object": {
+    "kind": "table",
+    "name": "bronze.bioguardia_ops__patrol_track_points"
+  },
+  "origin": "planted",
+  "facts": [
+    {
+      "fact": "The manifest lists a file that is not in the drop.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "bioguardia_ops 2026-12-18 v1: patrol_track_points\\.\\w+\\.gz is listed in the manifest but missing"
+        }
+      ]
+    },
+    {
+      "fact": "The task ingest_bioguardia_ops.land_drop failed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "ingest_bioguardia_ops",
+            "task_id": "land_drop",
+            "state": "failed"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "ingest_bioguardia_ops.land_drop",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-219"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-18",
+    "parameters": {
+      "table": "patrol_track_points"
+    }
+  }
+}

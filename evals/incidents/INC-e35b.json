@@ -1,0 +1,64 @@
+{
+  "incident_id": "INC-e35b",
+  "scenario": 12,
+  "kind": "resource_exhausted",
+  "question": "Why are the operations marts not updated with the data of 11 December?",
+  "cause": "resource_exhausted",
+  "object": {
+    "kind": "task",
+    "name": "transform_lakehouse.bronze"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "The step had no disk space left.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "transform_lakehouse.bronze",
+          "pattern": "event=step_failed .*error_type=spark_disk_full\\b"
+        },
+        {
+          "file": "step_runs",
+          "where": {
+            "step": "bronze",
+            "status": "failed",
+            "error_type": "spark_disk_full"
+          }
+        }
+      ]
+    },
+    {
+      "fact": "The task transform_lakehouse.bronze failed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "transform_lakehouse",
+            "task_id": "bronze",
+            "state": "failed"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "transform_lakehouse.bronze",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-54"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-11",
+    "parameters": {
+      "task": "transform_lakehouse.bronze",
+      "full": "work volume"
+    }
+  }
+}

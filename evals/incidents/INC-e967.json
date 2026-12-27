@@ -1,0 +1,55 @@
+{
+  "incident_id": "INC-e967",
+  "scenario": 8,
+  "kind": "invalid_records",
+  "question": "Why is there no operations data from 3 December?",
+  "cause": "invalid_records",
+  "object": {
+    "kind": "table",
+    "name": "bronze.bioguardia_ops__species"
+  },
+  "origin": "injected",
+  "facts": [
+    {
+      "fact": "A table that others refer to arrived without ids.",
+      "names_cause": true,
+      "searches": [
+        {
+          "log": "ingest_bioguardia_ops.land_drop",
+          "pattern": "bioguardia_ops 2026-12-03 v1: species\\.\\w+\\.gz has no ids"
+        }
+      ]
+    },
+    {
+      "fact": "The task ingest_bioguardia_ops.land_drop failed.",
+      "names_cause": false,
+      "searches": [
+        {
+          "file": "airflow_tasks",
+          "where": {
+            "dag_id": "ingest_bioguardia_ops",
+            "task_id": "land_drop",
+            "state": "failed"
+          }
+        }
+      ]
+    }
+  ],
+  "failing_task": "ingest_bioguardia_ops.land_drop",
+  "expected_difficulty": "direct",
+  "affected_from": [
+    "bronze.bioguardia_ops__*",
+    "silver.bioguardia_ops__*"
+  ],
+  "needs": [
+    "ODP-57",
+    "ODP-219"
+  ],
+  "settings": {
+    "seed": 851132,
+    "export_date": "2026-12-03",
+    "parameters": {
+      "table": "species"
+    }
+  }
+}
