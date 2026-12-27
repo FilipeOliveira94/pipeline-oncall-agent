@@ -133,10 +133,28 @@ def test_the_marker_says_what_was_there(text: str, clean: str) -> None:
         "Authorization: Bearer ", "Set-Cookie: s=",
     ],
 )  # fmt: skip
-@pytest.mark.parametrize("secret", [PASSWORD, "!Passw0rd,a", "/x9/abc"])
+@pytest.mark.parametrize("secret", [PASSWORD, "!Passw0rd,a", "/x9/abc", "to/Passw"])
 def test_a_secret_is_taken_out_however_it_is_written(before: str, secret: str) -> None:
     clean = redact(before + secret)
     assert "[removed:secret]" in clean and not any(p in clean for p in ("hunter", "Passw", "x9"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "PASSWORD '{}'", "auth=('odp', '{}')", "auth=HTTPBasicAuth('odp', '{}')",
+        "x('password', '{}')", "BasicAuthentication('odp', '{}')", '.option("password", "{}")',
+        "mysql -u odp -p{} db", "docker login -p {}", "password is: {}", "keytool -storepass {}",
+        "login odp:{}", "Password for user admin: {}", "Password for staff: {}", "ROOT_PW={}",
+        "a_pw {}", "session={}", "(spark.hadoop.fs.s3a.secret.key,{})",
+        "postgresql://odp:pa/{}@pg/x", "x.secret.key {}", "password {}", "with password {} x",
+        "password was {}", "ALTER USER x WITH PASSWORD {}", "password is {}.", "password ({})",
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("secret", ["mypasswd", "my_passwd_1", "to/passwd9", "Zq!passwd,a"])
+def test_a_secret_that_looks_like_a_word_is_taken_out(text: str, secret: str) -> None:
+    clean = redact(text.format(secret))
+    assert "[removed:" in clean and "passwd" not in clean
 
 
 # From the platform's code and its observed errors, and the forms of live ids and links.
@@ -167,6 +185,12 @@ the value of spark.sql.shuffle.partitions must be of the type int, secret.key co
 TopicAuthorizationException: Not authorized to access topics, AuthorizationException: Access Denied
 offsets 98765432101, rowcount=12345678901, filesize=12884901888, sizeInBytes=1.2884901888E10
 {"level": "ERROR", "message": "Query failed: table not found", "file": "models/schema.yml"}
+fe_sendauth: no password supplied. The password has expired, passwords do not match, password rejected by server
+The password was not set. Password is missing! A password must be longer, password for user "odp" is wrong, password hash, password verification failed
+{"message": "password is required"} (password not given) password and user
+Login failed: session closed, SparkSession: created, login attempt 3 failed, mysql is down, mysql -h db --port 3306
+at x.BasicAuthFilter.doFilter(BasicAuthFilter.java:12) auth type none, columns id,password,status, token expired
+pulled http://registry:5000/x/spark@sha256:9f86d081, secret.key to use is missing, invalid credentials provided
 line 1:8: Column 'full_name' cannot be resolved
 relation "staff" does not exist, constraint "staff_pkey", FROM "silver"."staff"
 schema: staff_id: string, email: varchar, 3: full_name: optional string
@@ -243,7 +267,7 @@ HOSTILE = [
     "\\", "\\u00a0", "AA-1", "a_", "/a", "aB3", "password", "password=", "lat=", "notes",
     "name=Aa ", "key (a", "55", "key (a)=(", "value cannot be cast to a", "malformed record",
     "eyJaaaaaaaa.", "[removed:x]", "message='", "eyJ-", "%40a.", "password  ", "the value ", PEM,
-    "a://", "token%20", "secret_", "‘a", "-> ", "a/", f"{KEY * 6} {'eyJ-' * 30_000}",
+    "a://", "token%20", "secret_", "‘a", "-> ", "a/", "mysql -p ", f"{KEY * 6} {'eyJ-' * 30_000}",
     "cpf: optional ", "event=step_failed ",
 ]  # fmt: skip
 

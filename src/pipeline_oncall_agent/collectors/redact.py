@@ -56,12 +56,17 @@ _ROW_KEY = (
 )
 _KEY_FOR = "(?:secret|access|api|private|fernet|encryption|signing)"
 _LOGIN = (
-    rf"(?:password|passwd|passphrase|pwd|\bpw|secret|amz-signature|{_KEY_FOR}[_. -]?key)"
+    rf"(?:password|passwd|passphrase|pwd|(?<![a-z])pw|secret|amz-signature|{_KEY_FOR}[_. -]?key)"
     r"[\w.-]{0,30}"
 )
+# Words that follow `password` in a sentence. A password that is one of them stays.
 _NOT_A_LOGIN = (
-    r"(?!(?:required|missing|wrong|empty|not|set|invalid|incorrect|expired|null|too|is|was|and"
-    r"|or|for|must|in|of|to|could|cannot|can|does|has|should|file)\b)"
+    r"(?!(?:required|missing|wrong|empty|not|no|set|unset|invalid|incorrect|expired|null|none|too|is"
+    r"|was|are|were|and|or|for|must|in|of|to|on|at|by|as|if|from|with|could|cannot|can|does|do|did"
+    r"|has|have|had|should|will|may|file|authentication|supplied|provided|given|rejected|accepted"
+    r"|failed|failure|mismatch|policy|reset|changed|hash|encryption|field|column|property|option"
+    r"|parameter|variable|value|prompt|attempt|check|entry|login|verification|validation|that|which|when|but|because)"
+    r"[.,;:!?)}\]\"'\\]*(?:\s|\Z))"
 )
 
 
@@ -86,7 +91,11 @@ _RULES = (
         _I,
     ),
     _rule("value", r"(?P<before>\bthe value )(?!\[removed|of ).{1,2000}?(?= of the type )", _I),
-    _rule("secret", r"(?P<before>\b[a-z][a-z0-9+.-]{1,20}://)[^\s/'\"]{1,300}(?=@)"),
+    _rule(
+        "secret",
+        r"(?P<before>\b[a-z][a-z0-9+.-]{1,20}://)(?:[^\s/'\"]{1,300}"
+        r"|[^\s/'\":@]{1,99}:[^\s'\"@]{1,300})(?=@)(?!@sha256:)",
+    ),
     _rule(
         "secret",
         r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,30}-----|\Z)"
@@ -98,8 +107,20 @@ _RULES = (
         rf"(?P<before>(?<!{_LETTER})authorization{_IS})(?!\[removed)(?:{_QUOTED}|[^\"'\n]+)",
         _I,
     ),
+    _rule(
+        "secret",
+        rf"(?P<before>(?<![a-z])auth{_IS}(?:\w{{1,40}})?|BasicAuth(?:entication)?)"
+        rf"\((?:{_QUOTED}|[^)\"'])*\)?",
+        _I,
+    ),
     _rule("secret", r"(?P<before>\bcookie" + _IS + r"|\bmc alias set \S{1,99} \S{1,300} ).+", _I),
-    _rule("secret", r"(?P<before>(?<!\S)(?:-u(?!rl)[ =]?|--user[ =]))[^\s:]{1,300}:\S+"),
+    _rule(
+        "secret",
+        r"(?P<before>(?<!\S)(?:-u(?!rl)[ =]?|--user[ =])|\blogin )[^\s:]{1,300}:(?!//)(?:"
+        + _QUOTED
+        + r"|\S+)",
+        _I,
+    ),
     _rule(
         "email",
         r"(?:[^\s@'\"`<>()\[\]{}|\\=,;:%]|%(?!40)[0-9a-fA-F]{2}){1,64}(?:@|%40)"
@@ -134,25 +155,28 @@ _RULES = (
     # Up to the next space: a password can have any other character.
     _rule(
         "secret",
-        rf"(?P<before>(?:{_LOGIN}|token|credentials?|sessionid|(?<![a-z])auth"
-        rf"|(?-i:(?<![A-Za-z])pass|_PASS|PGPASS))(?:{_IS}|(?:%|\\u00)3[ad]|</name>\s*<value>))"
+        rf"(?P<before>(?:{_LOGIN}|token|credentials?|(?<![a-z])session(?:id|(?==))|(?<![a-z])auth"
+        rf"|(?-i:(?<![A-Za-z])pass|_PASS|PGPASS))(?:{_IS}|(?:%|\\u00)3[ad]|</name>\s*<value>"
+        r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[\"'])))"
         rf"(?!\[removed:secret)(?:{_QUOTED}|\S+)",
         _I,
     ),
     _rule(
         "secret",
-        r"(?P<before>(?:(?<=[._-])(?:password|passwd|passphrase|secret|token)|\bidentified by"
-        rf"|\bpassword is|{_KEY_FOR}[._-]?key)(?:\s|%20)+)(?!->|→|[=:]){_NOT_A_LOGIN}{_NOT_A_TYPE}"
-        rf"(?:{_QUOTED}|\S+)",
+        r"(?P<before>(?:(?:password|passwd|passphrase|(?<=[._-])(?:secret|token|pw)|\bidentified by"
+        rf"|(?<=-store)pass|(?<=-key)pass|{_KEY_FOR}[._-]?key)"
+        r"(?:(?:\s|%20)+|(?:(?<=[._-]key)|(?<=[._-]password)),(?=\S))"
+        r"|\bpassword for [^:\n]{1,80}:\s*|\b(?:mysql(?:dump)?|login) (?:\S+ ){0,9}-p ?)"
+        r"(?:(?:is|was):? (?:now )?)?(?!\[removed)[(\[]?)(?!->|→|[=:])(?=\S{0,200}\w)"
+        rf"{_NOT_A_LOGIN}{_NOT_A_TYPE}(?:{_QUOTED}|\S+)",
         _I,
     ),
-    # In a sentence only what no word looks like, or `password authentication failed` would go.
+    # Of these only what no word looks like, or `token expired` would go.
     _rule(
         "secret",
-        r"(?P<before>\b(?:password|passwd|secret|token|bearer|basic|jwt|credentials?|authorization"
-        r"|(?:api|access|secret|private) key)"
-        r"(?:\s|%20)+(?:(?:is|was) )?(?!\[removed)[(\[]?)(?!->|→|[=:])"
-        r"(?=\S{0,200}[\d!@#$%^&*+/~=])\S+",
+        r"(?P<before>\b(?:secret|token|bearer|basic|jwt|credentials?|authorization"
+        r"|(?:api|access|secret|private) key)(?:\s|%20)+(?:(?:is|was) )?(?!\[removed)[(\[]?)"
+        r"(?!->|→|[=:])(?=\S{0,200}[\d!@#$%^&*+/~=])\S+",
         _I,
     ),
     _rule(
