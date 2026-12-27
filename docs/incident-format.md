@@ -34,6 +34,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - The incident id says nothing about the incident, and is the name of the folder.
 - An evidence id is the file and the line: `step_runs:3`, `logs/dbt_build-1:4`. Live mode uses the same `<source>:<key>` shape.
 - An empty file means that there was nothing. A missing file is an error, and so is an unknown file or field. A link is refused.
+- A service start can have several log files, such as one per hour. They stand in `logs.jsonl` in the order of time, and are read as one log.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
 

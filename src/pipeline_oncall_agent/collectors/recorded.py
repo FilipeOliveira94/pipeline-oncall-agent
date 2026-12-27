@@ -66,6 +66,12 @@ class Recorded:
             for n, log in enumerate(self._evidence.logs, start=1)
             if isinstance(log.source, ServiceSource) and log.source.service == service
         ]
+        # One item per start, also when its log is in several files.
+        logs = [
+            (n, log.model_copy(update={"total_lines": sum(f.total_lines for f in files)}))
+            for n, log in logs
+            if (files := self._logs(log.source))[0] is log
+        ]
         logs.sort(key=started, reverse=True)
         return self._found("logs", logs, "the recording has no log of such a service")
 
@@ -81,6 +87,7 @@ class Recorded:
         return Found(self._lines_of(logs), notes=notes)
 
     def _logs(self, source: TaskSource | ServiceSource) -> list[LogFile]:
+        """In the order of the recording, which is the order of time."""
         return [log for log in self._evidence.logs if log.source == source]
 
     def _lines_of(self, logs: list[LogFile]) -> Iterator[RawLine]:

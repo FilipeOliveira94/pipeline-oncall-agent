@@ -18,6 +18,7 @@ from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
 # the cut can be in the middle of a value.
 MAX_LINE = 100_000
 _DROPPED_AT_A_CUT = 1_000
+_LONGEST_TIME = 40
 
 
 def clean(text: str) -> str:
@@ -108,7 +109,8 @@ class Collectors:
             text = self._clean(text[:MAX_LINE])
             if cut:
                 text = text[:-_DROPPED_AT_A_CUT]
-            yield LogLine(line.id, line.link, time and self._clean(time), text, cut)
+            time = time and self._clean(time)[:_LONGEST_TIME]
+            yield LogLine(line.id, line.link, time, text, cut)
 
     def _result(self, found: Found[Record]) -> Result:
         items: list[Record] = []

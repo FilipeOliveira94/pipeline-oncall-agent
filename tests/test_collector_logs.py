@@ -7,7 +7,7 @@ import pytest
 
 from pipeline_oncall_agent.collectors.base import Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult
-from pipeline_oncall_agent.collectors.logs import failure_fields, read_line, reports_error
+from pipeline_oncall_agent.collectors.logs import error_at, failure_fields, read_line
 from pipeline_oncall_agent.evidence import TaskSource
 
 SOURCE = TaskSource(kind="task", dag_id="d", run_id="r", task_id="t", try_number=1)
@@ -64,7 +64,7 @@ def airflow(event: str, **more: object) -> str:
     ],
 )
 def test_an_error_is_found_by_its_text(text: str) -> None:
-    assert reports_error(text)
+    assert error_at(text) >= 0
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_an_error_is_found_by_its_text(text: str) -> None:
     ],
 )
 def test_harmless_lines_are_not_errors(text: str) -> None:
-    assert not reports_error(text)
+    assert error_at(text) == -1
 
 
 def test_both_failure_lines_are_taken_apart() -> None:
@@ -100,6 +100,9 @@ def test_both_failure_lines_are_taken_apart() -> None:
         "error_type": "DropRejected",
         "message": "ops 2026-12-01 v2: a = b",
     }
+    accents = 'event=step_failed error_type=x message="Jo\\u00e3o \\u0022a\\u0022"'
+    assert read_line(accents)[1] == 'event=step_failed error_type=x message="João \\u0022a\\u0022"'
+    assert failure_fields(read_line(accents)[1])["message"] == 'João "a"'
     # The stream service writes the time first, and an old message can be empty.
     assert failure_fields(f"2026-12-21T10:00:00Z {NEW}") == failure_fields(NEW)
     assert failure_fields("stage=failed error_type=KeyError message=")["message"] == ""
@@ -131,6 +134,10 @@ def test_an_airflow_record_gives_its_time_its_text_and_the_exception_without_fra
     detail = [{"exc_type": "RuntimeError", "exc_value": "exited", "frames": frames}, "odd", None]
     raw = airflow("\x1b[31mTask\x1b[0m failed\nhere", error_detail=detail, logger="LOGGER")
     assert read_line(raw) == ("2026-12-20T05:43:12Z", "Task failed here | RuntimeError: exited")
+    killed = airflow("Process exited", exit_code=137, signal="SIGKILL", more={"a": "FRAME"})
+    assert read_line(killed)[1] == "Process exited | exit_code=137 | signal=SIGKILL"
+    assert failure_fields(read_line(airflow(NEW, exit_code=1))[1]) == failure_fields(NEW)
+    assert read_line('{"event": "a\\ud800b"}')[1] == "a b"  # It could not be written to a file.
 
 
 @pytest.mark.parametrize(
@@ -168,8 +175,24 @@ def test_the_last_failure_lines_are_kept() -> None:
 
 def size(result: LogResult) -> int:
     lines = sum(len(line.id) + len(line.time or "") + len(line.text) for line in result.lines)
-    return lines + sum(len(f.id) + len("".join(f"{k}{v}" for k, v in f.fields.items()))
-                       for f in result.failures)  # fmt: skip
+    return lines + sum(len(f.id) + len(str(f.fields)) for f in result.failures)
+
+
+@pytest.mark.parametrize("width", range(300, 1100, 100))
+def test_long_lines_do_not_push_the_failure_out(width: int) -> None:
+    texts = ["x" * width] * 260 + [OLD] * 3 + ["x" * width] * 20 + [NEW]
+    result = read(texts, search="x")
+    assert size(result) <= 20_000
+    assert [f.fields["error_type"] for f in result.failures][-1] == "spark_bad_value"
+    assert "logs/x:284" in [line.id for line in result.lines]
+
+
+def test_a_cut_line_shows_the_part_that_mattered() -> None:
+    texts = ["a" * 3000 + " KeyError: here " + "b" * 3000, "c" * 5000 + "Needle" + "d" * 3000]
+    result = read(texts, search="needle")
+    assert "KeyError: here" in result.lines[0].text
+    assert "Needle" in result.lines[1].text
+    assert [len(line.text) for line in result.lines] == [1000, 1000]
 
 
 def test_a_12_mb_log_gives_a_small_result() -> None:
@@ -207,7 +230,7 @@ def test_a_log_with_no_error_and_an_empty_one_say_so() -> None:
     fine = read(["all good"])
     assert (fine.first_error, fine.failures, fine.missing) == (None, (), None)
     empty = read([])
-    assert (empty.lines, empty.missing) == ((), "the log is empty")
+    assert (empty.lines, empty.missing) == ((), "there is no line to read")
 
 
 def test_text_in_a_log_changes_nothing_that_is_read() -> None:

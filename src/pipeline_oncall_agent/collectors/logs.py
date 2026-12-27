@@ -18,8 +18,14 @@ MATCHES = 20
 FAILURES = 5
 
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-# A line break inside a text would look like a line of its own.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+# A line break inside a text would look like a line of its own, and half a surrogate pair,
+# which JSON can hold, cannot be written to a file.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+")
+# A failure line has its message as JSON, where "ã" is \u00e3. The cleaning has to see "ã".
+_ESCAPED = re.compile(r"(?:\\u[0-9a-fA-F]{4})+")
+_FAILURE_FORM = re.compile(r"event=step_failed|stage=failed")
+# Of an Airflow record, besides the text: the same on every line, or only a place in code.
+_NOT_SHOWN = {"timestamp", "level", "event", "logger", "filename", "lineno", "error_detail"}
 
 # Airflow marks all of stderr as an error, and Spark writes its normal output there.
 # So the level of the record says nothing, and the text decides.
@@ -49,7 +55,9 @@ _OLD_FORM = re.compile(rf"{_TIME}(?:ERROR )?stage=failed error_type=(\S+) messag
 def read_line(raw: str) -> tuple[str | None, str]:
     """The time and the text of a line. An Airflow line is a JSON record.
 
-    Kept of an exception are its class and message; the stack frames are dropped.
+    Its text goes on with its other plain fields, such as the ``exit_code`` of a killed
+    process, and with the class and message of each exception. Lists and records, and so
+    the stack frames, are dropped. A failure line stays as it is, so it can be taken apart.
     """
     time, text = None, raw
     if raw.startswith("{"):
@@ -59,22 +67,42 @@ def read_line(raw: str) -> tuple[str | None, str]:
             record = None
         if isinstance(record, dict) and isinstance(record.get("event"), str):
             stamp = record.get("timestamp")
-            time = _one_line(stamp[:40]) if isinstance(stamp, str) else None
-            text = " | ".join([record["event"], *_exceptions(record.get("error_detail"))])
+            time = _one_line(stamp) if isinstance(stamp, str) else None
+            text = record["event"]
+            if not _FAILURE_FORM.search(text):
+                text = " | ".join([text, *_plain_fields(record), *_exceptions(record)])
     return time, _one_line(text)
 
 
-def _exceptions(detail: object) -> list[str]:
+def _plain_fields(record: Mapping[str, object]) -> list[str]:
+    return [
+        f"{name}={value}"
+        for name, value in record.items()
+        if name not in _NOT_SHOWN and isinstance(value, str | int | float)
+    ]
+
+
+def _exceptions(record: Mapping[str, object]) -> list[str]:
+    detail = record.get("error_detail")
     found = detail if isinstance(detail, list) else []
     return [f"{e.get('exc_type')}: {e.get('exc_value')}" for e in found if isinstance(e, dict)]
 
 
 def _one_line(text: str) -> str:
+    text = _ESCAPED.sub(_letters, text)
     return _CONTROL.sub(" ", _COLOUR.sub("", text)).rstrip()
 
 
-def reports_error(text: str) -> bool:
-    return _HARMLESS.match(text) is None and _ERROR.search(text) is not None
+def _letters(escaped: re.Match[str]) -> str:
+    letters = json.loads(f'"{escaped[0]}"')
+    # A quote or a backslash would change where the message ends.
+    return escaped[0] if '"' in letters or "\\" in letters else letters
+
+
+def error_at(text: str) -> int:
+    """Where the text reports an error, or -1."""
+    found = None if _HARMLESS.match(text) else _ERROR.search(text)
+    return found.start() if found else -1
 
 
 def failure_fields(text: str) -> Mapping[str, str] | None:
@@ -94,10 +122,12 @@ def failure_fields(text: str) -> Mapping[str, str] | None:
     return {**fields, "form": "event=step_failed"}
 
 
-def _shorter(line: LogLine, limit: int) -> LogLine:
+def _shorter(line: LogLine, limit: int, at: int) -> LogLine:
+    """The start of the line, or the part around ``at`` when that is further on."""
     if len(line.text) <= limit:
         return line
-    return LogLine(line.id, line.link, line.time, line.text[:limit], cut=True)
+    start = at - limit // 2 if at > limit * 3 // 4 else 0
+    return LogLine(line.id, line.link, line.time, line.text[start : start + limit], cut=True)
 
 
 def pick(
@@ -125,16 +155,18 @@ def pick(
 
     for number, whole in enumerate(log, start=1):
         total = number
-        entry = (number, _shorter(whole, limits.text))
+        found_at = whole.text.casefold().find(wanted) if wanted else -1
+        wrong_at = error_at(whole.text)
+        entry = (number, _shorter(whole, limits.text, found_at if found_at >= 0 else wrong_at))
         if error is not None and number <= error[0] + AFTER_ERROR:
             around.append(entry)
-        if error is None and reports_error(whole.text):
+        if error is None and wrong_at >= 0:
             error = entry
             around += before
         if fields := failure_fields(whole.text):
             failed += 1
             failures.append((*entry, fields))
-        if wanted and wanted in whole.text.casefold():
+        if found_at >= 0:
             matched += 1
             last_match = whole.id
             if len(matches) < MATCHES:
@@ -143,7 +175,12 @@ def pick(
         last.append(entry)
 
     if total == 0:
-        return LogResult((), (), None, (), tuple(notes), missing="the log is empty")
+        return LogResult((), (), None, (), tuple(notes), missing="there is no line to read")
+
+    facts: dict[int, Record] = {}
+    for number, line, fields in failures:
+        short = {name: clean(_one_line(v))[: limits.text] for name, v in fields.items()}
+        facts[number] = Record(line.id, line.link, short)
 
     ends = list(reversed(last))
     # The most useful first: what comes last is left out when the result is full.
@@ -162,19 +199,14 @@ def pick(
         if number in kept:
             continue
         size = len(line.id) + len(line.time or "") + len(line.text)
+        if fact := facts.get(number):  # A failure line comes with its fields, or not at all.
+            size += len(fact.id) + len(str(fact.fields))
         if size > room:
             full = True
-            break
+            continue
         kept[number] = line
         room -= size
-
-    records: list[Record] = []
-    for number, line, fields in failures:
-        short = {name: clean(_one_line(v))[: limits.text] for name, v in fields.items()}
-        size = len(line.id) + sum(len(name) + len(value) for name, value in short.items())
-        if number in kept and size <= room:
-            records.append(Record(line.id, line.link, short))
-            room -= size
+    records = [fact for number, fact in facts.items() if number in kept]
     shown_matches = tuple(line.id for number, line in matches if number in kept)
 
     left_out = [*notes]

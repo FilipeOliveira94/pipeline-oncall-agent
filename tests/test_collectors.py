@@ -105,6 +105,20 @@ def test_the_log_of_the_stream_service_is_read_the_same_way() -> None:
     assert line.text == "2026-12-21T10:00:00Z batch 5200 committed readings"
 
 
+def test_a_service_start_with_two_files_is_one_log(incidents: Path) -> None:
+    def add_hour(text: str) -> str:
+        return text + text.splitlines()[1].replace("bronze-10", "bronze-11") + "\n"
+
+    edit(incidents, "INC-0002", "logs.jsonl", add_hour)
+    logs = incidents / "incidents" / "INC-0002" / "evidence" / "logs"
+    (logs / "telemetry-bronze-11.log").write_text("the next hour\n")
+    collectors = recorded("INC-0002", incidents)
+    (start,) = collectors.service_logs("telemetry-bronze").items
+    assert (start.id, start.fields["total_lines"]) == ("logs:2", 2)
+    ids = [line.id for line in collectors.read_log(STREAM).lines]
+    assert ids == ["logs/telemetry-bronze-10:1", "logs/telemetry-bronze-11:1"]
+
+
 def test_every_id_exists_in_the_recording() -> None:
     evidence = Gate(FIXTURES, "INC-0001").evidence()
     collectors = recorded("INC-0001")
@@ -143,7 +157,7 @@ class Stub:
     def lines(self, _: object) -> Found[RawLine]:
         escaped = SECRET.replace("v", "\\u0076")
         texts = [
-            json.dumps({"timestamp": SECRET, "event": f"ERROR {SECRET}"}),
+            json.dumps({"timestamp": "x" * 35 + SECRET, "event": f"ERROR {SECRET}"}),
             json.dumps({"event": "x", "error_detail": [{"exc_type": "E", "exc_value": SECRET}]}),
             f"plain {SECRET}",
             f'event=step_failed error_type=x message="{escaped}"',
@@ -170,7 +184,7 @@ def test_every_text_passes_through_the_cleaning(way: str) -> None:
     assert SECRET in repr(WAYS_OUT[way](Collectors(Stub())))
     cleaned = Collectors(Stub(), clean=lambda text: text.replace(SECRET, "[removed]"))
     result = repr(WAYS_OUT[way](cleaned))
-    assert SECRET not in result
+    assert "CANAR" not in result
     assert "[removed]" in result
 
 
