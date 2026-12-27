@@ -8,6 +8,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 | Answer form | [`answer.py`](../src/pipeline_oncall_agent/answer.py) |
 | The 13 causes, with definitions, examples and tie-breaks | [`causes.py`](../src/pipeline_oncall_agent/causes.py) |
 | Answer key and its loader | [`expected.py`](../evals/expected.py) |
+| Changes to an answer, and the set that a run is scored with | [`incident_set.py`](../evals/incident_set.py) |
 | Catalogue entry, before anything is recorded | [`catalogue.py`](../evals/catalogue.py) |
 | The settings of each failure | [`settings.py`](../evals/settings.py) |
 | Kept-aside split: draw, check, correct | [`split.py`](../evals/split.py) |
@@ -26,6 +27,7 @@ incidents/INC-3fa2/evidence/            what the agent may read
   manifest_nodes.jsonl  lineage.jsonl  finding_counts.jsonl
 evals/answers/INC-3fa2/expected.json    cause, object at fault, affected tables
 evals/answers/INC-3fa2/supporting.json  the facts that prove it, each with its evidence ids
+evals/answers/INC-3fa2/changes.json     why an answer changed, only when one did
 ```
 
 Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
@@ -37,6 +39,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - An empty file means that there was nothing. A missing file is an error, and so is an unknown file or field. A link is refused.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
+- `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
 ## The object at fault
 
@@ -46,6 +49,8 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 | A check that is still open | The table whose check is open, not the one held back | `<schema>.<table>` |
 | An outage, a refused login, the stream | The service | Its name in the platform's Compose file |
 | A late drop, no memory or disk | The task; the service when no task is involved | `<dag_id>.<task_id>` |
+
+The answer form refuses an object of a kind that the cause does not have, and a service that is not in the Compose file (`SERVICES` in `answer.py`). The answer then goes back, so a mistake of shape is not scored as a wrong object. A null object is accepted and scores as the cause alone.
 
 ## The catalogue
 
@@ -120,7 +125,7 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 
 ### The settings of each failure
 
-What `settings.parameters` holds. The contract is code, in [`settings.py`](../evals/settings.py), and covers all 20 failures in the same way. It was written from the public entries, the list above and the platform's code, so it says nothing about the kept-aside half. An entry has every setting of its scenario and no other, and an `export_date`.
+What `settings.parameters` holds. The contract is code, in [`settings.py`](../evals/settings.py), and covers all 20 failures in the same way. It was written from the public entries, the list above and the platform's code, so it says nothing about the kept-aside half. The entry of a failure has every setting of its scenario and no other, and an `export_date`. Healthy runs are not in the contract, because nothing is done to them.
 
 | Scenario | Settings |
 | --- | --- |
@@ -142,24 +147,26 @@ What `settings.parameters` holds. The contract is code, in [`settings.py`](../ev
 
 | Setting | Form |
 | --- | --- |
-| `table`, `source_table` | A table of a BioGuardia source, without schema or source: `planting_lots` |
+| `table`, `source_table` | A table of a BioGuardia source, without schema or source: `planting_lots`. In scenario 8, `species` or `zones`, the two that other tables refer to |
 | `column`, `model_column`, `extra_column` | A column name. `extra_column` is the one that no contract declares |
 | `source` | The source whose drop or landing it is: `bioguardia_ops` or `bioguardia_finance` |
 | `corrected_date` | The day that version 2 corrects, 1 to 7 days before `export_date`: `2026-12-14` |
 | `records_missing`, `rows_removed`, `rows_repeated` | A number, at least 1. `records_missing` is how many fewer records the file has than the manifest declares |
 | `hours_past_the_deadline`, `hours_down`, `stopped_hours`, `retention_hours` | Whole hours, 1 to 336. `hours_down` is how long the service at fault stays down or refused. `retention_hours` is how long Kafka keeps events, and less than `stopped_hours` |
 | `heap_mb` | The memory that the stream's Java process gets, 64 to 2048 |
-| `new_type` | A type as the contracts write it: `string`, `integer`, `decimal(12,2)` |
+| `new_type` | A type of the platform's contracts: `string`, `integer`. For a decimal, with precision and scale: `decimal(12,2)` |
 | `schema`, `model` | A Gold schema and a dbt model in it |
 | `change` | `<old text> => <new text>`, with one ` => `. The old text is in the model's SQL exactly once |
 | `good_builds_before` | How many good Gold builds come before the change, at least 1 |
 | `task`, `rotated_after_task` | `<dag_id>.<task_id>` |
 | `full` | `work volume` |
 | `layer` | `bronze` in scenario 17, `silver` in 18 |
-| `other_source`, `other_mart` | Another source, and a mart of it (`<schema>.<table>`), that the open check holds back too |
+| `other_source`, `other_mart` | Another source, and a mart of it (`<schema>.<table>`), that the open check holds back too. Both or neither |
 | `signal` | `SIGTERM` or `SIGKILL` |
 
-A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected". `uv run python -m evals.produce ready` checks all of this without a stack. It answers for each public id, and once for the whole kept-aside half.
+A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
+
+`uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
 ### The kept-aside half
 

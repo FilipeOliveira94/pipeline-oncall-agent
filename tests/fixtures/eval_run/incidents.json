@@ -1,0 +1,92 @@
+{
+ "incidents": [
+  {
+   "incident_id": "INC-0001",
+   "question": "Why is patrol coverage old?",
+   "origin": "injected",
+   "difficulty": "direct",
+   "expected": {
+    "cause": "resource_exhausted",
+    "object": {
+     "kind": "task",
+     "name": "transform_lakehouse.dbt_build"
+    },
+    "affected_tables": [
+     "bioguardia_operations.mart_bioguardia_patrol_coverage",
+     "bioguardia_operations.fct_bioguardia_operations_quality_findings"
+    ],
+    "incident_id": "INC-0001"
+   },
+   "facts": [
+    {
+     "fact": "Trino stopped the query of the Gold build at its memory limit",
+     "evidence_ids": [
+      "logs/dbt_build-1:4",
+      "step_runs:3",
+      "lineage:1"
+     ]
+    },
+    {
+     "fact": "The findings table was skipped after it",
+     "evidence_ids": [
+      "logs/dbt_build-1:3"
+     ]
+    }
+   ],
+   "changes": [],
+   "evidence_sha256": "f7eafe14bcf17879e347233d1af6efdd6b1672c1f71676e2be3d4f89c91f2d1d",
+   "evidence_lines": {
+    "airflow_runs": 2,
+    "airflow_tasks": 4,
+    "logs": 1,
+    "step_runs": 3,
+    "dataset_runs": 2,
+    "extract_coverage": 1,
+    "telemetry_landing": 1,
+    "telemetry_offsets": 1,
+    "manifest_nodes": 3,
+    "lineage": 1,
+    "finding_counts": 1,
+    "logs/dbt_build-1": 5
+   }
+  },
+  {
+   "incident_id": "INC-0002",
+   "question": "Why did nothing load?",
+   "origin": "normal",
+   "difficulty": null,
+   "expected": {
+    "cause": "healthy",
+    "object": null,
+    "affected_tables": [],
+    "incident_id": "INC-0002"
+   },
+   "facts": [
+    {
+     "fact": "The refresh was skipped because no new file had arrived",
+     "evidence_ids": [
+      "logs/bronze-1:1",
+      "step_runs:1"
+     ]
+    }
+   ],
+   "changes": [],
+   "evidence_sha256": "887a03a1f305b137d131ea4e46c1367cb65e03f61d7818b766ab13dfed89cfae",
+   "evidence_lines": {
+    "airflow_runs": 1,
+    "airflow_tasks": 5,
+    "logs": 2,
+    "step_runs": 2,
+    "dataset_runs": 0,
+    "extract_coverage": 0,
+    "telemetry_landing": 0,
+    "telemetry_offsets": 0,
+    "manifest_nodes": 3,
+    "lineage": 0,
+    "finding_counts": 0,
+    "logs/bronze-1": 2,
+    "logs/telemetry-bronze-10": 1
+   }
+  }
+ ]
+}

@@ -46,7 +46,25 @@ With the plan of POA-5, also approved by Filipe on 2026-12-26:
 
 With the plan of POA-13, approved by Filipe on 2026-12-27:
 
-- **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure)). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
+- **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure), POA-36). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
+
+With the plan of POA-8, approved by Filipe on 2026-12-27:
+
+- **"9 of 12" counts only answers with the right cause and object.** The right cause alone scores 0.5 and has a column of its own.
+- **Confident and wrong is high confidence in a wrong cause or in a named object that is wrong,** because the on-call person would restart the wrong service. An answer that names no object is not counted.
+- **A mistake of shape is not a wrong diagnosis.** In the first full run of `governed-metrics-mcp`, two of three "wrong" answers had the right values in another shape. Here the form goes back, and a conversation without a valid form is "no valid answer", apart from the wrong ones.
+- **A run keeps its own copy of the answers and the prices.** Its score and cost stay the same when an answer, a recording or a price changes later.
+- **The table overlap leaves out incidents with no affected table.** Two empty lists would count as a full overlap and raise the mean.
+- **The overlap on the Gold tables alone is shown beside the one over all layers.** A missing operations drop puts about 45 Bronze and Silver tables on the list next to at most 31 Gold ones, which would hide how the Gold ones went. An incident with no expected Gold table has no value there. A table is Gold by its schema (`GOLD_SCHEMAS` in `incident_set.py`), and an expected table in a schema that is neither Bronze, Silver nor Gold is refused.
+- **The issue was split in three:** the scorer (POA-8), the runner with the answer instructions (POA-28) and the report (POA-29).
+
+## Scoring a run
+
+```sh
+uv run python -m evals.run score evals/runs/<id>
+```
+
+It writes `scores.json` into the run and needs no key. CI scores every run in `evals/runs/` again and fails when a score or cost differs. The files of a run are listed in [`record.py`](../../evals/record.py) and the rules are in [`score.py`](../../evals/score.py).
 
 ## Cost estimate
 
@@ -82,6 +100,7 @@ None yet.
 
 - Most failures are planted or injected, by the same person and the same kind of coding agent that built the benchmark. Reports say so and show every wrong diagnosis.
 - The hashes prove that a kept-aside answer did not change. They do not make it secret: POA-6 lists all 24 scenarios, so once the development half is committed, anyone can work out which ones are kept aside, the thread that tunes the agent included. The cause, and often the object at fault, follow from the scenario. What stays hidden is the evidence, the dates and the settings. The final README says so.
+- Only the exact lines that prove a fact count as evidence, so citing the line beside one lowers recall and precision. It does not change the root-cause score.
 - With 12 kept-aside incidents, one answer moves the result by 8 points.
 - Five incidents fail in the same hourly check with the same words, and four of the seven hard ones depend on the stream. A weakness there weighs more than one incident.
 - What each scenario looks like comes from reading the platform's code, not from a run. The recordings may correct an entry, always with a public reason.

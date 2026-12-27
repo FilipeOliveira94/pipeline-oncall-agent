@@ -18,9 +18,13 @@ from pipeline_oncall_agent.schema import FormatError, Strict, TableName, parse
 LOOKBACK_DAYS = 7  # The landing looks for corrections of this many earlier days.
 
 # Settings end up in file headers, tables and logs, which the agent reads.
+# The platform's own planted_on, planted_month, lots_planted and seedlings_planted are
+# about trees.
 TELLING = re.compile(
-    r"(?<!de)fault|inject|drill|planted|scenario|sabotag|chaos|benchmark|kept.?aside|held.?out"
-    r"|\b(inc|poa|odp)-?[0-9]",
+    r"(?<!(?<![a-z])lots_)(?<!(?<![a-z])seedlings_)planted(?!_(on|month)(?![a-z]))"
+    r"|(?<!de)fault|inject|drill|scenario|defect|simulat|sabotag|chaos|benchmark"
+    r"|kept.?aside|held.?out"
+    r"|(?<![a-z])(inc[-_]?[0-9a-f]{4}|(poa|odp)[-_]?[0-9])",
     re.IGNORECASE,
 )
 
@@ -39,6 +43,10 @@ ContractType = Annotated[
 
 class File(Strict):
     table: Word
+
+
+class ReferredFile(File):
+    table: Literal["species", "zones"]  # The ones that other tables refer to.
 
 
 class LateDrop(Strict):
@@ -106,9 +114,15 @@ class ModelChange(Strict):
 
 class OpenCheck(Strict):
     table: Word
-    # Another source and a mart of it that the open check holds back too.
+    # Another source and a mart of it that the open check holds back too: both or neither.
     other_source: Word | None = None
     other_mart: TableName | None = None
+
+    @model_validator(mode="after")
+    def _names_both(self) -> "OpenCheck":
+        if (self.other_source is None) != (self.other_mart is None):
+            raise ValueError("other_source and other_mart: only one of them is there")
+        return self
 
 
 class BronzeCheck(OpenCheck):
@@ -145,7 +159,7 @@ CONTRACT: dict[int, type[Strict]] = {
     5: ExtraColumn,
     6: TypeChange,
     7: FewerRecords,
-    8: File,
+    8: ReferredFile,
     9: LandingOutage,
     10: Outage,
     11: OutOfMemory,
