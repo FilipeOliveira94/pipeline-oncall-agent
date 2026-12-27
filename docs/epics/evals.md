@@ -57,7 +57,25 @@ With the plan of POA-8, approved by Filipe on 2026-12-27:
 - **A run keeps its own copy of the answers and the prices.** Its score and cost stay the same when an answer, a recording or a price changes later.
 - **The table overlap leaves out incidents with no affected table.** Two empty lists would count as a full overlap and raise the mean.
 - **The overlap on the Gold tables alone is shown beside the one over all layers.** A missing operations drop puts about 45 Bronze and Silver tables on the list next to at most 31 Gold ones, which would hide how the Gold ones went. An incident with no expected Gold table has no value there. A table is Gold by its schema (`GOLD_SCHEMAS` in `incident_set.py`), and an expected table in a schema that is neither Bronze, Silver nor Gold is refused.
-- **The issue was split in three:** the scorer (POA-8), the runner with the answer instructions (POA-28) and the report (POA-29).
+- **The issue was split in three:** the scorer (POA-8), the runner (POA-28) and the report (POA-29). POA-28 was split again: the answer instructions are POA-39.
+
+With the plan of POA-28, approved by Filipe on 2026-12-27:
+
+- **An arm gets the question, the gate of its incident and the way to the model, and nothing else.** The way to the model (`Draft` in `conversation.py`) holds the prompt and the tools that the run records, so no arm can send another prompt or leave out a request.
+- **A run keeps its own total from the spending record.** The record is on one PC, and CI and the report cannot read it. What is known to be paid and what may have been paid (a timeout) stay apart.
+- **Resume refuses any change to a committed file outside `evals/runs/`,** docs included. That is stricter than needed, and simple.
+- **A development run needs a recording for every entry** and leaves the pilots out, so a run on a part cannot pass for one on the whole set.
+- **The `final` stage is refused until POA-22.** A run holds the right answers, so that issue first decides where the final one is made.
+
+## Making a run
+
+```sh
+uv run python -m evals.run run --stage dry --model <model> --effort <effort>
+```
+
+It asks each recorded incident in each arm of [`arms.py`](../../evals/arms.py) and writes `evals/runs/<id>/`. There is no arm yet: POA-11 adds the first. It needs committed code and, when an arm asks a model, a key in `PIPELINE_ONCALL_API_KEY`. `--arm agent=3` asks three times, and `--incident <id>` picks incidents.
+
+A run that stopped goes on with the same command and `--resume <id>`. What had ended by itself is not asked again. An attempt that a person, a failure or the spending limit stopped is in `failed/` with its cost. After `kill -9` or a power cut there is no such file, and the cost shows only in the total in `spending.json`, once the run is resumed. A resume needs the spending record of the PC that made the run.
 
 ## Scoring a run
 
