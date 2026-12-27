@@ -1,0 +1,255 @@
+"""The interface of the collectors, over a recording."""
+
+import json
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from pipeline_oncall_agent.collectors.base import MAX_LINE, Collectors, Found, RawLine
+from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result
+from pipeline_oncall_agent.collectors.recorded import Recorded
+from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
+from pipeline_oncall_agent.gate import Gate, Refused
+
+FIXTURES = Path(__file__).parent / "fixtures"
+TRANSFORM = "transform_lakehouse"
+RUN = "asset_triggered__2026-12-20T05:20:00+00:00"
+DBT = TaskSource(kind="task", dag_id=TRANSFORM, run_id=RUN, task_id="dbt_build", try_number=1)
+STREAM = ServiceSource.model_validate_json(
+    '{"kind": "service", "service": "telemetry-bronze", "started_at": "2026-12-18T08:00:00Z"}'
+)
+SECRET = "CANARY-value"  # noqa: S105
+
+
+def recorded(incident_id: str, root: Path = FIXTURES, **options: object) -> Collectors:
+    return Collectors(Recorded(Gate(root, incident_id)), **options)
+
+
+@pytest.fixture
+def incidents(tmp_path: Path) -> Path:
+    shutil.copytree(FIXTURES / "incidents", tmp_path / "incidents")
+    return tmp_path
+
+
+def edit(root: Path, incident_id: str, file: str, change: Callable[[str], str]) -> None:
+    path = root / "incidents" / incident_id / "evidence" / file
+    path.write_text(change(path.read_text()))
+
+
+def test_runs_come_newest_first_with_an_id_and_a_link(incidents: Path) -> None:
+    result = recorded("INC-0001").list_runs()
+    assert [run.id for run in result.items] == ["airflow_runs:2", "airflow_runs:1"]
+    assert result.items[0].link == "incidents/INC-0001/evidence/airflow_runs.jsonl:2"
+    assert result.items[0].fields["state"] == "failed"
+    assert result.items[0].fields["start_date"] == "2026-12-20T05:20:00Z"
+    assert (result.left_out, result.missing) == ((), None)
+
+    def add_queued(text: str) -> str:
+        queued = {"state": "queued", "start_date": None, "end_date": None}
+        return text + json.dumps(json.loads(text.splitlines()[0]) | queued) + "\n"
+
+    edit(incidents, "INC-0001", "airflow_runs.jsonl", add_queued)
+    ids = [run.id for run in recorded("INC-0001", incidents).list_runs().items]
+    assert ids == ["airflow_runs:3", "airflow_runs:2", "airflow_runs:1"]
+
+
+def test_runs_can_be_narrowed_and_none_is_said() -> None:
+    collectors = recorded("INC-0001")
+    assert [r.id for r in collectors.list_runs(dag_id=TRANSFORM).items] == ["airflow_runs:2"]
+    assert [r.id for r in collectors.list_runs(state="success").items] == ["airflow_runs:1"]
+    none = collectors.list_runs(dag_id=TRANSFORM, state="success")
+    assert (none.items, none.missing) == ((), "the recording has no such run")
+
+
+def test_run_states_say_which_attempt_has_a_log() -> None:
+    result = recorded("INC-0001").run_states(TRANSFORM, RUN)
+    assert [(t.id, t.fields["task_id"], t.fields["state"], t.fields["has_log"])
+            for t in result.items] == [
+        ("airflow_tasks:1", "bronze", "success", False),
+        ("airflow_tasks:2", "silver", "success", False),
+        ("airflow_tasks:3", "dbt_build", "failed", True),
+        ("airflow_tasks:4", "record_storage", "upstream_failed", False),
+    ]  # fmt: skip
+    # Run ids repeat between DAGs, so both have to match.
+    other = recorded("INC-0001").run_states("ingest_bioguardia_ops", RUN)
+    assert (other.items, other.missing) == ((), "the recording has no task of such a run")
+
+
+def test_the_log_of_a_task(incidents: Path) -> None:
+    result = recorded("INC-0001").read_log(DBT, search="skip relation")
+    assert [line.id for line in result.lines] == [f"logs/dbt_build-1:{n}" for n in range(1, 6)]
+    assert result.lines[1].link == "incidents/INC-0001/evidence/logs/dbt_build-1.log:2"
+    assert result.lines[0].time == "2026-12-20T05:41:02Z"
+    assert result.lines[0].text == "dbt build started"
+    assert result.first_error == "logs/dbt_build-1:2"
+    assert result.matches == ("logs/dbt_build-1:3",)
+    assert result.failures[0].id == "logs/dbt_build-1:4"
+    assert result.failures[0].fields["error_type"] == "trino_resources"
+    assert result.left_out == ()
+
+    edit(incidents, "INC-0001", "logs.jsonl", lambda t: t.replace('lines": 5', 'lines": 90112'))
+    cut = recorded("INC-0001", incidents).read_log(DBT)
+    assert cut.left_out == ("the recording has 5 of the 90,112 lines of this log",)
+
+
+def test_the_log_of_the_stream_service_is_read_the_same_way() -> None:
+    collectors = recorded("INC-0002")
+    (start,) = collectors.service_logs("telemetry-bronze").items
+    assert (start.id, start.link) == ("logs:2", "incidents/INC-0002/evidence/logs.jsonl:2")
+    source = ServiceSource.model_validate_json(json.dumps(start.fields["source"]))
+    assert source == STREAM
+    (line,) = collectors.read_log(source).lines
+    assert line.id == "logs/telemetry-bronze-10:1"
+    assert line.text == "2026-12-21T10:00:00Z batch 5200 committed readings"
+
+
+def test_a_service_start_with_two_files_is_one_log(incidents: Path) -> None:
+    def add_hour(text: str) -> str:
+        hour = text.splitlines()[1].replace("bronze-10", "bronze-11")
+        return text + hour.replace('lines": 1', 'lines": 900') + "\n"
+
+    edit(incidents, "INC-0002", "logs.jsonl", add_hour)
+    logs = incidents / "incidents" / "INC-0002" / "evidence" / "logs"
+    (logs / "telemetry-bronze-11.log").write_text("the next hour\n")
+    collectors = recorded("INC-0002", incidents)
+    (start,) = collectors.service_logs("telemetry-bronze").items
+    assert (start.id, start.fields["total_lines"]) == ("logs:2", 901)
+    log = collectors.read_log(STREAM)
+    ids = [line.id for line in log.lines]
+    assert ids == ["logs/telemetry-bronze-10:1", "logs/telemetry-bronze-11:1"]
+    assert log.left_out == ("the recording has 2 of the 901 lines of this log",)
+
+
+def test_every_id_exists_in_the_recording() -> None:
+    evidence = Gate(FIXTURES, "INC-0001").evidence()
+    collectors = recorded("INC-0001")
+    log = collectors.read_log(DBT)
+    items = [*collectors.list_runs().items, *collectors.run_states(TRANSFORM, RUN).items]
+    ids = [item.id for item in (*items, *log.lines, *log.failures)]
+    assert len(ids) == 2 + 4 + 5 + 1
+    assert all(evidence.has(id_) for id_ in ids)
+
+
+def test_what_is_not_there_is_missing_and_not_empty() -> None:
+    collectors = recorded("INC-0001")
+    assert collectors.read_log(STREAM).missing == "the recording has no such log"
+    assert collectors.service_logs("telemetry-bronze").missing is not None
+    with pytest.raises(LookupError, match="has no such log"):
+        collectors.log_lines(STREAM)
+
+
+class Stub:
+    """A backend with the same answer to every question, and a planted value in all of it."""
+
+    def __init__(self, count: int = 1, text: str = f"x {SECRET}") -> None:
+        self.count, self.text = count, text
+        self.yielded = 0
+
+    def _records(self, *_: object) -> Found[Record]:
+        def records():
+            for n in range(1, self.count + 1):
+                self.yielded += 1
+                yield Record(f"r:{n}", "link", {"n": n, "a": self.text, "b": {"c": [self.text]}})
+
+        return Found(records(), self.count)
+
+    runs = tasks = service_logs = _records
+
+    def lines(self, _: object) -> Found[RawLine]:
+        escaped = SECRET.replace("v", "\\u0076")
+        texts = [
+            json.dumps({"timestamp": "x" * 35 + SECRET, "event": f"ERROR {SECRET}"}),
+            json.dumps({"event": "x", "error_detail": [{"exc_type": "E", "exc_value": SECRET}]}),
+            f"plain {SECRET}",
+            f'event=step_failed error_type=x message="{escaped}"',
+        ]
+        return Found(RawLine(f"l:{n}", "link", text) for n, text in enumerate(texts, start=1))
+
+
+# Each way out of the collectors. A new one has to be added here.
+WAYS_OUT: dict[str, Callable[[Collectors], object]] = {
+    "list_runs": lambda c: c.list_runs(),
+    "run_states": lambda c: c.run_states("d", "r"),
+    "service_logs": lambda c: c.service_logs("s"),
+    "read_log": lambda c: c.read_log(DBT, search="x"),
+    "log_lines": lambda c: list(c.log_lines(DBT)),
+}
+
+
+def test_every_way_out_is_known() -> None:
+    assert {name for name in vars(Collectors) if not name.startswith("_")} == set(WAYS_OUT)
+
+
+@pytest.mark.parametrize("way", WAYS_OUT)
+def test_every_text_passes_through_the_cleaning(way: str) -> None:
+    assert SECRET in repr(WAYS_OUT[way](Collectors(Stub())))
+    cleaned = Collectors(Stub(), clean=lambda text: text.replace(SECRET, "[removed]"))
+    result = repr(WAYS_OUT[way](cleaned))
+    assert "CANAR" not in result
+    assert "[removed]" in result
+
+
+def test_a_cut_does_not_hide_a_value_from_the_cleaning() -> None:
+    def clean(text: str) -> str:
+        return text.replace(SECRET, "[removed]")
+
+    for start in (995, MAX_LINE - 5):  # Across each of the two cuts.
+        stub = Stub(text="a" * start + SECRET + "b" * 50)
+        stub.lines = lambda _, text=stub.text: Found([RawLine("l:1", "link", text)])
+        collectors = Collectors(stub, clean=clean)
+        for way in WAYS_OUT.values():
+            assert "CANARY" not in repr(way(collectors))
+
+
+def test_records_stop_at_the_limits_and_say_so() -> None:
+    stub = Stub(count=120, text="x")
+    result = Collectors(stub).list_runs()
+    assert len(result.items) == stub.yielded == 50  # A live backend fetches no more pages.
+    assert result.left_out == ("70 of 120 records are not shown",)
+
+    long = Collectors(Stub(count=30, text="x" * 3000)).list_runs()
+    assert sum(len(r.id) + len(str(r.fields)) for r in long.items) <= 20_000
+    assert long.left_out == (
+        "the result reached its limit of 20,000 characters",
+        f"{30 - len(long.items)} of 30 records are not shown",
+        f"{2 * len(long.items)} texts are cut at 1,000 characters",
+    )
+    more = Limits(records=1000, characters=10**9, text=10**6)
+    assert Collectors(Stub(count=120, text="x" * 3000), more).list_runs().left_out == ()
+
+
+def everything(root: Path, incident_id: str) -> str:
+    """All that the collectors give for an incident."""
+    collectors = recorded(incident_id, root)
+    runs = collectors.list_runs()
+    results: list[Result | LogResult] = [runs, collectors.service_logs("telemetry-bronze")]
+    for run in runs.items:
+        tasks = collectors.run_states(run.fields["dag_id"], run.fields["run_id"])
+        results.append(tasks)
+        for task in tasks.items:
+            names = ("dag_id", "run_id", "task_id", "try_number")
+            source = TaskSource(kind="task", **{name: task.fields[name] for name in names})
+            results.append(collectors.read_log(source, search="CANARY"))
+    return repr([*results, collectors.read_log(STREAM)])
+
+
+def test_the_canary_of_another_incident_and_of_the_answers_is_in_no_result(
+    incidents: Path,
+) -> None:
+    shutil.copytree(FIXTURES / "answers", incidents / "evals" / "answers")
+    for file in (incidents / "evals").rglob("*.json"):
+        file.write_text(SECRET)
+    edit(incidents, "INC-0002", "logs/bronze-1.log", lambda text: text.replace("step", SECRET))
+    assert SECRET not in everything(incidents, "INC-0001")
+    assert SECRET in everything(incidents, "INC-0002")
+
+
+def test_a_recording_is_read_only_through_the_gate() -> None:
+    class Closed(Gate):
+        def check(self, source: object, name: str) -> str:
+            raise Refused(source)
+
+    with pytest.raises(Refused):
+        Recorded(Closed(FIXTURES, "INC-0001"))

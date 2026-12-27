@@ -5,7 +5,7 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 ## Now
 
 - **Open milestones:** [v0.1.0 Cited diagnosis with measured accuracy](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/1) (current), [v0.2.0 Document index with a quality gate](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/2), [v0.3.0 Draft fixes for known causes](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/3).
-- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form, the list of causes, the model client, the allowlist gate, the scorer for recorded runs, and the 24 incidents with their answers: 12 for development, 12 kept aside.
+- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form, the list of causes, the model client, the allowlist gate, the collectors of runs and logs over a recording, the scorer for recorded runs, and the 24 incidents with their answers: 12 for development, 12 kept aside.
 - **Can start now, without the platform:** POA-9 to POA-12, POA-28 and POA-29, in the order of their dependencies.
 - **Need a running Open Data Platform stack:** POA-13 and POA-14.
 - **Spending:** $0 of the $60 ceiling for v0.1.
@@ -14,12 +14,11 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 
 | ODP issue | Needed by |
 | --- | --- |
-| ODP-54, structured logs | POA-18, POA-19, POA-20 |
-| ODP-57, OpenLineage (after ODP-54) | POA-15, POA-18, POA-19 |
+| ODP-57, OpenLineage | POA-15, POA-18, POA-19 |
 | ODP-219, failure lines in landing and telemetry | POA-18, POA-19, POA-20 |
 | ODP-220, the stream service's log (after ODP-219) | POA-19, POA-20 |
 | ODP-217, runbooks | POA-16 |
-| ODP-218, read-only access (after ODP-54 and 57) | POA-17 |
+| ODP-218, read-only access (after ODP-57 and 220) | POA-17 |
 
 ## Health
 
