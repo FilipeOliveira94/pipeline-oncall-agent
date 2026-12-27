@@ -72,7 +72,7 @@ _LABEL_IS = (
 
 
 # In `'a'b` the quotes belong to the value.
-_WHOLE = rf"{_QUOTED}(?=[\s,;&)}}\]<\\\"'`]|\Z)"
+_WHOLE = rf"(?>{_QUOTED})(?=[\s.,:;!?&)}}\]<\\\"'`]|\Z)"
 
 
 def _until(end: str) -> str:
@@ -85,7 +85,8 @@ _NEXT = r"[;,]?\s{1,9}[\w.-]{1,60}(?:=| ->)"  # The next `name=` or `name ->`.
 _FIELD = _until(rf"(?(wide)(?!)|{_NEXT})|(?(query)&|(?!))|(?(tag)</|(?!))|(?(xml)</|(?!))")
 _SERVER = r"@[\w.-]{1,99}(?::\d|/)"
 # `trino:8080/x?u=a@b` is a server and its port, not a login.
-_PORT = rf"\d{{2,5}}(?:/(?![^\s?]{{0,300}}{_SERVER})|\?(?=[\w.-]{{1,60}}=))"
+_QUERY = r"\?(?=[\w.-]{1,60}=)"
+_PORT = rf"\d{{2,5}}(?:/(?!(?:(?!{_QUERY})\S){{0,300}}{_SERVER})|{_QUERY})"
 _URL_PASSWORD = (
     rf"(?!{_PORT})(?:[^\s'\"]|['\"](?:(?![,:;}}\])\s]|\Z)|(?=[^\s'\"]{{0,300}}{_SERVER}))){{1,300}}"
 )

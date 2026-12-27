@@ -98,6 +98,8 @@ def test_a_shape_is_taken_out_wherever_it_stands(wording: str, value: str) -> No
     [
         (f"a.secret.key={PASSWORD} x b=1", "a.secret.key=[removed:secret] b=1"),
         ("x --db-password a --y", "x --db-password [removed:secret] --y"),
+        ("PASSWORD 'a''b.c'.", "PASSWORD [removed:secret]."),
+        (r"x --password \"a b\".", "x --password [removed:secret]."),
         (
             "<name>a.secret.key</name><value>a</value>",
             "<name>a.secret.key</name><value>[removed:secret]</value>",
@@ -132,7 +134,7 @@ LISTED = re.findall(r"^(\d\d) (?:P |G |S\d) (.+)$", DOCUMENT.read_text(encoding=
 SECRETS = [
     "myhunter", "my_hunter_1", "to/hunter9==", "Zq!hunter,a;hunter", "hunter7L", "aB9hunter",
     "hunter hunter", "padhunter==", "P@hunter", "7/hunter", "a@b/hunter", "x;y=hunter",
-    "12/a@hunter",
+    "12/a@hunter", "12/a?b/hunter",
 ]  # fmt: skip
 
 
