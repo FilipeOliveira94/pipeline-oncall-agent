@@ -54,9 +54,40 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 | --- | --- |
 | `facts` | Each search is a record search (an evidence file and field values) or a log search (a task or service and a regular expression). Every line that a search finds is an id of that fact |
 | `names_cause`, `failing_task` | An incident is `direct` when an id of a fact that names the cause is within the last 200 lines of the failing task's log. Otherwise, or when no task failed, it is `indirect`. `expected_difficulty` is only the estimate from reading the platform's code |
-| `affected_from` | The Gold tables that stay old or wrong: the tables named here that are Gold, and every Gold table downstream of them in the recorded dbt manifest |
+| `affected_from` | The start of the list of affected tables, in any layer: see [Affected tables](#affected-tables) |
 | `needs` | The Open Data Platform issues that have to be done before the recording |
 | `settings` | The simulator seed, the date of the export (for the stream, the day of the incident) and the parameters of the fault |
+
+### Affected tables
+
+An affected table is every table that the failure left with missing, wrong or old data, in any layer, the one at fault included. A healthy run has none. The recorder makes the list in this order:
+
+| Step | Rule |
+| --- | --- |
+| 1. Start | The tables that `affected_from` names, without those that the stopped export would not have changed |
+| 2. Add Gold | Every Gold table downstream of them in the recorded dbt manifest |
+| 3. Take out what is good | Only when the failing task is in `transform_lakehouse`: each Bronze or Silver table that a run of that DAG wrote after the stopped export of its source landed. It can be the failing run, an earlier one or a later one, because an open check fails again in each new run |
+| 4. Put back the table at fault | When the object at fault is a table |
+| 5. Only what can be found | A table counts only when the recorded manifest names it, the one at fault too. Models that start with `int_` never become a table and do not count. The platform's own bookkeeping does not count either: `silver_audit`, `gold_audit` and `gold_staging` |
+
+- **The stopped export** is the one that the failure kept from reaching Gold, which may not be the one of `settings.export_date`. For an open check, it is the load that opened the check. For another source that the check holds back, it is that source's own waiting export. The stream has no exports, so step 1 leaves out no telemetry table.
+- **An export would not have changed** two kinds of batch tables. The first is a table that is not due that day: `canopy_surveys` comes only on the 1st of a month. A file that was due and is missing does not count as this. The second is a Silver snapshot table when an export of a later day is already loaded, as with a corrected export of an earlier day. Silver never replaces a snapshot with an older one. These are the Silver tables `reserves`, `zones`, `staff`, `devices`, `species` and `citizen_reporters`, and the history table `devices_scd2`. In Bronze they stay on the list, because Bronze keeps every export.
+- **A refused correction counts as a whole.** The other tables of that export are on the list even when the correction repeats their values, because their rows still come from the version that it replaces.
+- **A run wrote a batch table** when `dataset_runs` has a `ran` row with its label. The Airflow run of the landing shows when the export landed. `devices_scd2` has no row of its own. It is good when such a run wrote Silver `devices`, and that run or a later one has a `silver-scd2` step that is `ran` in `step_runs`. The step alone proves nothing: it also says `ran` when it wrote nothing and a check was open.
+- **No failing task, or one in another DAG:** step 3 takes nothing out. The export was refused or never landed, or the stream stopped, so later runs did not load the missing data. Or the fault is in a Gold table, and the list has only Gold tables. Telemetry writes no `dataset_runs`, and its failures are in other DAGs.
+
+An outage or an open check affects what the run would have built from there on. Step 1 still leaves out the tables that the export would not have changed:
+
+| Where it stops | On the list | Not on the list |
+| --- | --- | --- |
+| The landing | Bronze, Silver and Gold of that source | - |
+| The stream | Telemetry in Bronze and Silver, and the Gold tables that read it | - |
+| In the middle of the Bronze or Silver step | The tables not yet written, and Gold | Bronze and Silver tables written before that |
+| At the Gold build | Gold | Bronze and Silver, which were already good |
+| At an open Bronze check | The table with the open check, Silver and Gold | The other Bronze tables |
+| At an open Silver check | The table with the open check, and Gold | Bronze and the other Silver tables |
+
+The agent can find every table on the list. The manifest names them and links Silver to Gold. It has no link from Bronze to Silver, because Spark does that step, but a Silver table has the name of its Bronze table, sometimes with an ending (`readings`, `readings_device_hour`). The evidence does not say which tables are monthly or snapshots, so an answer may name a few tables too many. Five tables that a failure can leave old are not in the manifest, so they never count: four of the five `_scd2` tables and `silver.bioguardia_telemetry__alerts_quarantine`.
 
 ### The 24 scenarios
 
