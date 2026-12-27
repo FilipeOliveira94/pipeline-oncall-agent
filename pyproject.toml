@@ -5,7 +5,9 @@ description = "AI agent that diagnoses data pipeline failures with cited evidenc
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "pydantic==2.14.4",
+]
 
 [dependency-groups]
 dev = [
@@ -32,6 +34,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # evals/ is not in the package
 addopts = "--strict-markers -m 'not integration and not paid'"
 markers = [
     "integration: needs the ODP Compose stack; never runs in CI",
