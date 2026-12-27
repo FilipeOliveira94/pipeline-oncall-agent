@@ -40,7 +40,7 @@ With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios
 
 With the plan of POA-5, also approved by Filipe on 2026-12-26:
 
-- **The gate names what is allowed and has no list of what is forbidden.** The names are in `gate.py`, and a source that does not exist yet (the Airflow API paths, the stream log and lineage buckets) is refused until its collector adds it.
+- **The gate names what is allowed and has no list of what is forbidden.** The names are in `gate.py`, and a source that does not exist yet (the lineage bucket; the Airflow API paths and the stream log came with POA-9) is refused until its collector adds it.
 - **POA-9 and POA-15 may add names for sources that `AGENTS.md` already lists,** each with its place in the canary test. Both are Hi risk for that reason.
 - **The agent may count the findings of all eight BioGuardia finding tables,** `fct_bioguardia_watershed_findings` included, whose name the grant pattern of ODP-218 misses.
 - **The gate has no off switch in `src/`.** "Gate off" is a class in `tests/`, which shows that the canary test can fail.
