@@ -2,10 +2,13 @@
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from evals.incident_set import set_hash
 from evals.run import main
 from tests.eval_repo import (
     FINDINGS,
@@ -240,8 +243,6 @@ def test_every_other_run_that_shares_an_incident_is_listed(repo) -> None:
         pilot / "transcripts/INC-9999.agent.1.json"
     )
     text = (pilot / "incidents.json").read_text()
-    from evals.incident_set import set_hash
-
     change(pilot / "run.json", lambda info: info.update(incident_set_sha256=set_hash(text)))
     rows = report(add_run(repo, "one")).split("## Other runs")[1]
     assert "It sees only the runs that are in `evals/runs/`" in rows
@@ -274,9 +275,6 @@ def test_a_final_run_has_the_12_kept_aside_incidents(repo, capsys, monkeypatch) 
 
 def test_the_report_reads_nothing_outside_the_repo(repo, tmp_path) -> None:
     """With a private folder in a made-up home. The hook sees each file that Python opens."""
-    import subprocess
-    import sys
-
     run, home = add_run(repo, "one"), tmp_path / "home"
     write(home / ".local/share/pipeline-oncall-agent/heldout/secret.json", {})
     watch = (

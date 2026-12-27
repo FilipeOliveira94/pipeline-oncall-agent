@@ -2,10 +2,11 @@
 
 uv run python -m evals.run run --stage dry --model <model> --effort <effort>    # makes a run
 uv run python -m evals.run score evals/runs/<id>    # writes scores.json into the run
+uv run python -m evals.run report evals/runs/<id>   # writes evals/reports/<id>.md, or says why not
 
 `run` asks each recorded incident in each arm. With a model it costs money, inside the limits of
 model/limits.py, and needs a key in PIPELINE_ONCALL_API_KEY. The same command with --resume <id>
-goes on with a run that stopped. `score` needs no key, no platform and no network.
+goes on with a run that stopped. `score` and `report` need no key, no platform and no network.
 """
 
 import argparse
@@ -14,7 +15,9 @@ import traceback
 from pathlib import Path
 from typing import get_args
 
+from evals.publish import NoReport, Repo, report_path
 from evals.record import Arm, load_run, write_text
+from evals.report import report
 from evals.results import sheet_text
 from evals.runner import ROOT, RunError, Wanted, make_run
 from pipeline_oncall_agent.cli import Parser
@@ -60,8 +63,9 @@ def _parser() -> argparse.ArgumentParser:
         help="again for each incident; without it, the whole set",
     )
     run.add_argument("--resume", metavar="ID", help="go on with a run that stopped")
-    score = commands.add_parser("score", help="score a recorded run")
-    score.add_argument("run", type=Path, help="the run's folder")
+    for name, does in (("score", "score a recorded run"), ("report", "write its report")):
+        command = commands.add_parser(name, help=does)
+        command.add_argument("run", type=Path, help="the run's folder")
     return parser
 
 
@@ -84,12 +88,23 @@ def _score(options: argparse.Namespace) -> Path:
     return run.path / "scores.json"
 
 
+def _report(options: argparse.Namespace) -> Path:
+    run = load_run(options.run)
+    repo = Repo.of(run)
+    path, text = report_path(run, repo), report(run, repo)
+    write_text(path, text)
+    return path
+
+
 def main(arguments: list[str] | None = None, repo: Path = ROOT) -> int:
     options = _parser().parse_args(arguments)
     try:
-        print(_run(options, repo) if options.command == "run" else _score(options))
+        if options.command == "run":
+            print(_run(options, repo))
+        else:
+            print(_score(options) if options.command == "score" else _report(options))
         return 0
-    except (RunError, PaidRunError, FormatError) as error:
+    except (RunError, NoReport, PaidRunError, FormatError) as error:
         print(f"evals.run: {redacted(str(error))}", file=sys.stderr)
     except KeyboardInterrupt:
         print("evals.run: stopped by hand", file=sys.stderr)

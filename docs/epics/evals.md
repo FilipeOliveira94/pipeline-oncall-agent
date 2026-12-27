@@ -77,6 +77,14 @@ It asks each recorded incident in each arm of [`arms.py`](../../evals/arms.py) a
 
 A run that stopped goes on with the same command and `--resume <id>`. What had ended by itself is not asked again. An attempt that a person, a failure or the spending limit stopped is in `failed/` with its cost. After `kill -9` or a power cut there is no such file, and the cost shows only in the total in `spending.json`, once the run is resumed. A resume needs the spending record of the PC that made the run.
 
+With the plan of POA-29, approved by Filipe on 2026-12-27:
+
+- **Only counts of incidents get a 95% range.** The facts, ids and tables of one incident are not independent, so a range on their counts would promise too much.
+- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 12 incidents this needs at least 6 to 0.
+- **A request with no known cost does not stop a report.** After a timeout nobody knows what was billed. The report lists such a request with the most it can have cost. The known cost has to match the spending record exactly.
+- **The report prints no text of a model.** It shows the names of causes, objects and tables, and evidence ids, each only when it is on a list from the recorded evidence, and it links the transcript. A value quoted from a log cannot reach the published page through it.
+- **The reason for a changed answer is read from the repo, not from the run.** A forgotten one can still be written after a run that cost money.
+
 ## Scoring a run
 
 ```sh
@@ -84,6 +92,19 @@ uv run python -m evals.run score evals/runs/<id>
 ```
 
 It writes `scores.json` into the run and needs no key. CI scores every run in `evals/runs/` again and fails when a score or cost differs. The files of a run are listed in [`record.py`](../../evals/record.py) and the rules are in [`score.py`](../../evals/score.py).
+
+## Writing its report
+
+```sh
+uv run python -m evals.run report evals/runs/<id>
+```
+
+It writes `evals/reports/<id>.md`, or says why the run gets none, and then writes nothing. The rules are in [`publish.py`](../../evals/publish.py):
+
+- **What gets a report:** a development or final run that asked all 12 incidents of its half, is complete, ran on committed code, and whose cost is the settled total in its `spending.json`.
+- **Changed answers:** this run and every earlier one on the same incidents, dry and stopped ones too, are compared with the answers in the repo. A difference that `changes.json` does not explain stops the report. For a run with kept-aside incidents, the corrections in `kept_aside.json` are listed too.
+- **A final run** gets its report after its answers and evidence are committed, because the comparison needs them.
+- **A later run changes the text** of an older report, because it lists the other runs. So CI does not compare reports.
 
 ## Cost estimate
 

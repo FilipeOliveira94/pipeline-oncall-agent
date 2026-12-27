@@ -198,19 +198,15 @@ def test_each_incident_with_its_cost_and_time(text) -> None:
     assert rows(found, IDS[7]) == [
         ["injected, indirect", "Agent", "cause alone, right, cause alone", "0.0030", "20.0"],
         ["injected, indirect", "Model baseline", "wrong, wrong", "0.0030", "5.0"],
-        ["injected, indirect", "Rules baseline", "unknown", "0.0000", "0.5"],
+        ["injected, indirect", "Rules baseline", "no valid answer", "0.0000", "0.5"],
     ]
     assert len(rows(found, IDS[11], "normal")) == 3
 
 
 def test_tokens_cost_and_time(text) -> None:
     found = section(text, "Tokens, cost and time")
-    assert rows(found, "Agent") == [
-        ["36", "36,000", "3,600", "0", "0", "0.1080", "0.0030", "20.0"]
-    ]
-    assert rows(found, "Rules baseline") == [
-        ["12", "0", "0", "0", "0", "0.0000", "0.0000", "0.5"]
-    ]
+    assert rows(found, "Agent") == [["36", "36,000", "3,600", "0", "0", "0.1080", "0.0030", "20.0"]]
+    assert rows(found, "Rules baseline") == [["12", "0", "0", "0", "0", "0.0000", "0.0000", "0.5"]]
     assert rows(found, "Total") == [["72", "60,000", "6,000", "0", "0", "0.1800", "-", "-"]]
 
 
