@@ -19,10 +19,12 @@ These are hard rules. Every change keeps them, and `.claude/review-checklist.md`
 | --- | --- |
 | This repo | `incidents/<id>/evidence/` of the incident at hand |
 | ODP documents | `docs/runbooks/` only |
-| dbt manifest | Node names, dependencies, resource type and column names. Never SQL, comments or descriptions |
+| dbt manifest | Node names, schema names, dependencies, resource type and column names. Never SQL, comments or descriptions |
 | Findings | Counts by check, reason, table and date |
-| Airflow run and task states, logs, run log, stream progress, lineage events | Redacted and cut to a size limit |
+| Airflow run and task states, logs, run log, missing dates, stream progress, lineage events | Redacted and cut to a size limit |
 | Live platform | Its own read-only accounts (ODP-218), with no access to `odp-evaluation`, `odp-landing` or raw |
+
+Every read goes through `src/pipeline_oncall_agent/gate.py`, which holds the exact file, bucket and table names and refuses the rest. A PR that adds a name there is Hi risk and adds it to the canary in `tests/test_gate.py`. A source that is not in this table is Filipe's decision.
 
 Agent code (`src/`) never imports `evals`, and the model has no web, shell or file tool. `docs/CONTEXT.md` names the ODP documents known to mention planted defects: they are for the people and agents who build the benchmark, never a source for this agent.
 
