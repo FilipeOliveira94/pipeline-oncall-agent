@@ -231,9 +231,9 @@ def test_a_run_from_the_command_to_its_scores(repo, run, arms, capsys) -> None:
     # Every request had the prompt of its arm. Which arm goes first alternates, and the second
     # repetition comes after everything was asked once.
     prompts = [body["system"][0]["text"] for body in model.bodies]
-    assert prompts == ["Diagnose.", "Read the log.", "Read the log.", "Diagnose."] + [
-        "Diagnose."
-    ] * 2
+    assert (
+        prompts == ["Diagnose.", "Read the log.", "Read the log.", "Diagnose."] + ["Diagnose."] * 2
+    )
     # 1,000 input and 100 output tokens at 2 and 10 USD per million, six times.
     assert found.spending.settled_usd == cost(found, found.transcripts) == Decimal("0.018")
     assert (found.spending.unsettled_usd, found.spending.unsettled_requests) == (0, 0)
@@ -462,7 +462,7 @@ def test_a_run_goes_on_where_it_stopped(repo, run, capsys) -> None:
     options = (*DRY, "--arm", "agent=2")
     assert run(model, *options) == 1
     path = only_run(repo)
-    before = {f: f.read_bytes() for f in [*path.glob("*s/*"), path / "run.json"]}
+    before = {f: f.read_bytes() for f in [*path.glob("*/*"), path / "run.json"]}
     assert len(before) == 3
     # Committing the stopped run is not a change of code.
     commit(repo)
@@ -576,4 +576,4 @@ def test_the_id_of_a_deleted_run_does_not_come_back(repo, run, monkeypatch) -> N
     assert [name[-8:] for name in names] == ["0" * 8, "1" * 8]
     (repo / RUNS / names[1].replace("1" * 8, "2" * 8)).mkdir(parents=True)
     with pytest.raises(StopIteration):
-        runner._new_id(repo, "dry")
+        runner._new_id(repo / RUNS, "dry")

@@ -5,7 +5,9 @@
     transcripts/<incident>.<arm>.<repetition>.json one conversation that ended by itself
     failed/<incident>.<arm>.<repetition>.<n>.json  attempts that a failure or a person stopped;
                                                    they cost money too
-    scores.json                                    from the files above, by `evals.run score`
+    spending.json                                  the run's total from the spending record, which
+                                                   is on one PC only
+    scores.json                                   from the files above, by `evals.run score`
 
 Adapted from `evals/harness/record.py` of governed-metrics-mcp at e1dbbde. New here: repetitions,
 and the prices, so that a later price change does not change the cost of an old run.
@@ -37,6 +39,8 @@ from pipeline_oncall_agent.schema import (
 )
 
 Positive = Annotated[int, Field(ge=1)]
+# A file that was being written when the process was killed. The next try writes over it.
+_PART = ".part"
 
 
 class Arm(StrEnum):
@@ -89,6 +93,17 @@ class RunInfo(Strict):
         return self
 
 
+class Spent(Strict):
+    """More than the conversations cost: a request has no conversation. Written before each
+    conversation, so the total always covers the ones that are there."""
+
+    run_id: str
+    settled_usd: Annotated[Decimal, Field(ge=0)]
+    # Requests with an unknown end, such as a timeout, at the most they can have cost.
+    unsettled_usd: Annotated[Decimal, Field(ge=0)]
+    unsettled_requests: Annotated[int, Field(ge=0)]
+
+
 class Transcript(Strict):
     # So that a file of another run, with another effort or prompt, cannot stand in for this one.
     run_id: str
@@ -109,6 +124,7 @@ class Run:
     incidents: dict[str, SetEntry]
     transcripts: tuple[Transcript, ...]
     failed: tuple[Transcript, ...]
+    spending: Spent
 
     @property
     def missing(self) -> list[str]:
@@ -142,12 +158,18 @@ def load_run(path: Path) -> Run:
         raise FormatError(f"{where}/run.json: incidents: names one that is not in the set")
     transcripts = _load(path, "transcripts", info)
     failed = _load(path, "failed", info)
-    return Run(path, info, incidents, transcripts, failed)
+    file = f"{where}/spending.json"
+    spending = parse(Spent, read_text(path / "spending.json", file), file)
+    if spending.run_id != info.id:
+        raise FormatError(f"{file}: run_id: is of another run")
+    return Run(path, info, incidents, transcripts, failed, spending)
 
 
 def _load(path: Path, folder: str, info: RunInfo) -> tuple[Transcript, ...]:
     found = []
     for file in sorted((path / folder).glob("*")):
+        if file.suffix == _PART:
+            continue
         where = f"{path.name}/{folder}/{file.name}"
         transcript = parse(Transcript, read_text(file, where), where)
         number = file.name.removeprefix(f"{transcript.name}.").removesuffix(".json")
@@ -173,8 +195,11 @@ def _load(path: Path, folder: str, info: RunInfo) -> tuple[Transcript, ...]:
 
 
 def write_text(path: Path, text: str) -> None:
-    """How a run's files are written. Refuses text with anything like an API key in it."""
+    """How a run's files are written: whole, or not at all. Refuses text with anything like an
+    API key in it."""
     if redacted(text) != text:
         raise FormatError(f"{path.name}: was not written, because it holds something like a key")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    part = path.with_name(path.name + _PART)
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)
