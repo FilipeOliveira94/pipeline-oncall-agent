@@ -72,10 +72,11 @@ An affected table is every table that the failure left with missing, wrong or ol
 
 - **The stopped export** is the one that the failure kept from reaching Gold, which may not be the one of `settings.export_date`. For an open check, it is the load that opened the check. For another source that the check holds back, it is that source's own waiting export. The stream has no exports, so step 1 leaves out no telemetry table.
 - **An export would not have changed** two kinds of batch tables. The first is a table that is not due that day: `canopy_surveys` comes only on the 1st of a month. A file that was due and is missing does not count as this. The second is a Silver snapshot table when an export of a later day is already loaded, as with a corrected export of an earlier day. Silver never replaces a snapshot with an older one. These are the Silver tables `reserves`, `zones`, `staff`, `devices`, `species` and `citizen_reporters`, and the history table `devices_scd2`. In Bronze they stay on the list, because Bronze keeps every export.
+- **A refused correction counts as a whole.** The other tables of that export are on the list even when the correction repeats their values, because their rows still come from the version that it replaces.
 - **A run wrote a batch table** when `dataset_runs` has a `ran` row with its label. The Airflow run of the landing shows when the export landed. `devices_scd2` has no row of its own. It is good when such a run wrote Silver `devices`, and that run or a later one has a `silver-scd2` step that is `ran` in `step_runs`. The step alone proves nothing: it also says `ran` when it wrote nothing and a check was open.
 - **No failing task, or one in another DAG:** step 3 takes nothing out. The export was refused or never landed, or the stream stopped, so later runs did not load the missing data. Or the fault is in a Gold table, and the list has only Gold tables. Telemetry writes no `dataset_runs`, and its failures are in other DAGs.
 
-An outage or an open check affects what the run would have built from there on:
+An outage or an open check affects what the run would have built from there on. Step 1 still leaves out the tables that the export would not have changed:
 
 | Where it stops | On the list | Not on the list |
 | --- | --- | --- |
