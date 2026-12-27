@@ -240,6 +240,8 @@ def test_a_value_does_not_pass_as_a_code(root: Path, field: str) -> None:
     write(root, "finding_counts", {field: "not_a_code"})
     odd = recorded(ONE, root).finding_counts()
     assert odd.left_out == ("the text of 3 findings that is not a plain code",)
+    if field == "table":  # It could be of the table asked about.
+        assert recorded(ONE, root).finding_counts("a.b").left_out == odd.left_out
 
 
 # What is not there
@@ -359,7 +361,6 @@ def test_every_item_has_an_id_that_exists_and_a_link(root: Path) -> None:
 STATEMENTS = [
     "SELECT staff_id, name FROM silver.staff WHERE name = 'x'",
     "SELECT name FROM staff WHERE name = 'x'",
-    "SELECT a.name FROM silver.staff a",
     "SELECT CASE WHEN name = 'x' THEN 1 END FROM staff",
     "select 'x' as n from staff",
     "select a || b from staff",
@@ -374,6 +375,9 @@ STATEMENTS = [
     "CREATE TABLE IF NOT EXISTS silver.staff (a int)",
     "delete from silver.staff where a = 1",
     "update silver.staff set a = 1",
+    "update silver.staff as s set a = 1",
+    "delete from silver.staff s where a = 1",
+    "select a::text from staff",
 ]
 
 

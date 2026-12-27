@@ -211,7 +211,8 @@ class Collectors:
     def stream_landing(
         self, dataset: str | None = None, before: dt.datetime | None = None
     ) -> Result:
-        """What the stream wrote in each hour, newest first, and the hours without a row."""
+        """What the stream wrote in each hour, and the hours without a row. The newest row of
+        each dataset comes first, then the others, newest first."""
         found = self._stream("telemetry_landing", dataset, before)
         rows = list(found.items)
         now = self._backend.now()
@@ -230,7 +231,7 @@ class Collectors:
     def stream_offsets(
         self, dataset: str | None = None, before: dt.datetime | None = None
     ) -> Result:
-        """How far the consumer was behind, newest first. A null lag was not measured."""
+        """How far the consumer was behind, in the same order. A null lag was not measured."""
         found = self._stream("telemetry_offsets", dataset, before)
         now = self._backend.now()
         records = (
@@ -287,8 +288,10 @@ class Collectors:
             notes.append(f"finding tables that are not there: {', '.join(gone)}")
         if odd := sum(
             row.data.count
-            for row in rows
-            if NOT_A_CODE in (row.data.check, row.data.reason, row.data.table)
+            for row in found.items
+            # One without a table's name can be of the table asked about.
+            if row.data.table == NOT_A_CODE
+            or (table in (None, row.data.table) and NOT_A_CODE in (row.data.check, row.data.reason))
         ):
             notes.append(f"the text of {odd:,} findings that is not a plain code")
         # Another spelling, such as the table's name in Silver, must not look like no finding.
