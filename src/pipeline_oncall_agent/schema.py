@@ -40,14 +40,14 @@ class Strict(BaseModel):
 
 def shown(name: str) -> str:
     """A field or file name from the input, unless it could be a value."""
-    return name if re.fullmatch(r"[a-z_]{1,40}(\.[a-z]{1,5})?", name) else "<unknown name>"
+    known = re.fullmatch(r"[a-z_]{1,40}(_sha256|\.[a-z]{1,5})?", name)
+    return name if known else "<unknown name>"
 
 
 def _problem(error: Mapping[str, Any]) -> str:
     message = error["msg"]
-    place = [str(part) for part in error["loc"]]
-    if error["type"] == "extra_forbidden":
-        place[-1] = shown(place[-1])
+    # A name can be a key of the input, as in a dictionary or an unknown field.
+    place = [str(part) if isinstance(part, int) else shown(part) for part in error["loc"]]
     if error["type"] == "union_tag_invalid":  # Its message repeats the value.
         message = "Input is not one of the known kinds"
     return ": ".join([".".join(place), message]) if place else message

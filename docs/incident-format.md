@@ -8,6 +8,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 | Answer form | [`answer.py`](../src/pipeline_oncall_agent/answer.py) |
 | The 13 causes, with definitions, examples and tie-breaks | [`causes.py`](../src/pipeline_oncall_agent/causes.py) |
 | Answer key and its loader | [`expected.py`](../evals/expected.py) |
+| Changes to an answer, and the set that a run is scored with | [`incident_set.py`](../evals/incident_set.py) |
 | Catalogue entry, before anything is recorded | [`catalogue.py`](../evals/catalogue.py) |
 | Kept-aside split: draw, check, correct | [`split.py`](../evals/split.py) |
 
@@ -25,6 +26,7 @@ incidents/INC-3fa2/evidence/            what the agent may read
   manifest_nodes.jsonl  lineage.jsonl  finding_counts.jsonl
 evals/answers/INC-3fa2/expected.json    cause, object at fault, affected tables
 evals/answers/INC-3fa2/supporting.json  the facts that prove it, each with its evidence ids
+evals/answers/INC-3fa2/changes.json     why an answer changed, only when one did
 ```
 
 Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
@@ -36,6 +38,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - An empty file means that there was nothing. A missing file is an error, and so is an unknown file or field. A link is refused.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
+- `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
 ## The object at fault
 
@@ -45,6 +48,8 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 | A check that is still open | The table whose check is open, not the one held back | `<schema>.<table>` |
 | An outage, a refused login, the stream | The service | Its name in the platform's Compose file |
 | A late drop, no memory or disk | The task; the service when no task is involved | `<dag_id>.<task_id>` |
+
+The answer form refuses an object of a kind that the cause does not have, and a service that is not in the Compose file (`SERVICES` in `answer.py`). The answer then goes back, so a mistake of shape is not scored as a wrong object. A null object is accepted and scores as the cause alone.
 
 ## The catalogue
 

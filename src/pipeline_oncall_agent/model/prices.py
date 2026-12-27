@@ -40,6 +40,10 @@ class Price:
     cache_read: Decimal
     output: Decimal
 
+    def __post_init__(self) -> None:
+        if not all(usd.is_finite() and usd > 0 for usd in astuple(self)):
+            raise ValueError("a price is an amount above 0")
+
 
 def _price(input: str, cache_write: str, cache_read: str, output: str) -> Price:
     return Price(Decimal(input), Decimal(cache_write), Decimal(cache_read), Decimal(output))
@@ -71,7 +75,11 @@ def price_of(model: str, prompt_tokens: int) -> Price:
 
 
 def cost_usd(model: str, usage: Usage) -> Decimal:
-    price = price_of(model, usage.prompt_tokens)
+    return cost_at(price_of(model, usage.prompt_tokens), usage)
+
+
+def cost_at(price: Price, usage: Usage) -> Decimal:
+    """For a recorded run, which keeps the prices it was made at."""
     return (
         usage.input_tokens * price.input
         + usage.cache_creation_input_tokens * price.cache_write
