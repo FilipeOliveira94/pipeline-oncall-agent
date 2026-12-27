@@ -139,7 +139,7 @@ SECRETS = [
 
 
 def test_the_list_of_secret_forms_is_whole() -> None:
-    assert [number for number, _ in LISTED] == [f"{n:02}" for n in range(1, 75)]
+    assert [number for number, _ in LISTED] == [f"{n:02}" for n in range(1, 76)]
 
 
 @pytest.mark.parametrize("line", [line for _, line in LISTED])

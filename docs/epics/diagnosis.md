@@ -199,6 +199,12 @@ The letter says where the form comes from. **S:** the tool's source or manual, r
 74 P  Bearer X
 ```
 
+**Seen in a real run** of the platform on 2026-12-27, in the log of its Trino container:
+
+```text
+75 S2 s3.aws-access-key                                                ----              X
+```
+
 ## Reports
 
 None yet.
