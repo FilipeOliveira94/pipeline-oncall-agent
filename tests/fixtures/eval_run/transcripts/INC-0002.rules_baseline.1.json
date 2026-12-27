@@ -1,0 +1,12 @@
+{
+  "incident_id": "INC-0002",
+  "arm": "rules_baseline",
+  "repetition": 1,
+  "conversation": {
+    "ended": "no answer",
+    "error": null,
+    "seconds": 0.01,
+    "requests": [],
+    "steps": []
+  }
+}

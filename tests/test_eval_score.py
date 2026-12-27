@@ -153,9 +153,7 @@ ON_THE_HEALTHY_RUN = {
     ),
     "a failure where there is none": (
         gives("drop_not_delivered", SILVER_TASK, [MART], ["step_runs:2"]),
-        worked_out(
-            WRONG, "0", confident=True, alarm=True, facts=(0, 1), ids=(0, 1), tables=None
-        ),
+        worked_out(WRONG, "0", confident=True, alarm=True, facts=(0, 1), ids=(0, 1), tables=None),
     ),
     "the same, not sure": (
         gives("drop_not_delivered", None, [], ["step_runs:1"], confidence="low"),
@@ -190,7 +188,7 @@ def test_answers_on_the_healthy_run(given: Conversation, expected: Score) -> Non
         "logs:2",
         "incident:1",
         "weather:1",
-        "evidence_sha256:1",
+        "evidence_lines:1",
     ],
 )
 def test_an_accepted_answer_with_an_invented_id_is_no_valid_answer(invented: str) -> None:
@@ -215,8 +213,6 @@ def test_a_conversation_without_an_answer_is_not_a_wrong_diagnosis(ended: Ended)
 
 
 def test_a_failure_of_the_api_has_no_score() -> None:
-    stopped = Conversation(
-        ended=Ended.ERROR, error="API: 529", seconds=1.0, requests=(), steps=()
-    )
+    stopped = Conversation(ended=Ended.ERROR, error="API: 529", seconds=1.0, requests=(), steps=())
     with pytest.raises(ValueError, match="no score"):
         score(FAILURE, stopped)

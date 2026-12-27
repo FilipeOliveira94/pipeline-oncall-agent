@@ -71,7 +71,11 @@ def price_of(model: str, prompt_tokens: int) -> Price:
 
 
 def cost_usd(model: str, usage: Usage) -> Decimal:
-    price = price_of(model, usage.prompt_tokens)
+    return cost_at(price_of(model, usage.prompt_tokens), usage)
+
+
+def cost_at(price: Price, usage: Usage) -> Decimal:
+    """For a recorded run, which keeps the prices it was made at."""
     return (
         usage.input_tokens * price.input
         + usage.cache_creation_input_tokens * price.cache_write

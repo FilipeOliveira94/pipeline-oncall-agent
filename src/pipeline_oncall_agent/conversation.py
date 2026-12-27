@@ -1,0 +1,110 @@
+"""The record of one diagnosis: each request with its tokens, each step, and how it ended.
+
+Adapted from `evals/harness/record.py` of governed-metrics-mcp at e1dbbde. Here and not in
+`evals/`, because the command line shows a recorded diagnosis too.
+"""
+
+import json
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, JsonValue, model_validator
+
+from pipeline_oncall_agent.answer import Answer
+from pipeline_oncall_agent.model.prices import Usage
+from pipeline_oncall_agent.schema import FormatError, Name, Strict, Text, parse
+
+# How often a form with an invented evidence id goes back. The next one ends the diagnosis.
+MOST_INVENTED_RETURNS = 2
+
+
+class Ended(StrEnum):
+    ANSWERED = "answered"
+    # The model stopped without a valid form.
+    NO_ANSWER = "no answer"
+    # An id was still invented after the last return.
+    INVENTED = "invented evidence ids"
+    # The limit of requests or of output tokens.
+    LIMIT = "limit"
+    # The model's own safety system stopped it.
+    SAFETY = "safety"
+    # The API, the spending limit or a person stopped it. Not a verdict on the model.
+    ERROR = "error"
+
+
+class Request(Strict):
+    model: Name
+    stop_reason: str | None
+    usage: Usage
+
+
+class Remark(Strict):
+    kind: Literal["text"]
+    text: str
+
+
+class Call(Strict):
+    """A tool call with its result."""
+
+    kind: Literal["call"]
+    tool: Name
+    input: JsonValue
+    result: str
+    is_error: bool
+
+
+class Form(Strict):
+    """An answer form as the model sent it. `refused` says why it went back, and null is accepted.
+
+    `form` is a mistake of shape, so it is never read as a wrong diagnosis.
+    """
+
+    kind: Literal["form"]
+    input: JsonValue
+    refused: Literal["form", "invented_id"] | None
+    # What the model was told. Null when the form was accepted.
+    problem: Text | None
+
+
+class Conversation(Strict):
+    ended: Ended
+    # Why it ended as `error`. For the API its type, status and request id, never its text.
+    error: Text | None
+    seconds: Annotated[float, Field(ge=0)]
+    requests: tuple[Request, ...]
+    steps: tuple[Annotated[Remark | Call | Form, Field(discriminator="kind")], ...]
+
+    @property
+    def forms(self) -> list[Form]:
+        return [step for step in self.steps if isinstance(step, Form)]
+
+    @property
+    def answer(self) -> Answer | None:
+        """The accepted answer. Whether its evidence ids exist is for the scorer to check."""
+        if self.ended is not Ended.ANSWERED:
+            return None
+        return parse(Answer, json.dumps(self.forms[-1].input), "the accepted form")
+
+    def refusals(self, reason: Literal["form", "invented_id"]) -> int:
+        return sum(form.refused == reason for form in self.forms)
+
+    @model_validator(mode="after")
+    def _ending_fits(self) -> Self:
+        if (self.ended is Ended.ERROR) != (self.error is not None):
+            raise ValueError("error: is there when it ended as an error, and only then")
+        if any((form.refused is None) != (form.problem is None) for form in self.forms):
+            raise ValueError("steps: a form that went back has a problem, and no other has")
+        last = self.steps[-1] if self.steps else None
+        accepted = [form for form in self.forms if form.refused is None]
+        if accepted != ([last] if self.ended is Ended.ANSWERED else []):
+            raise ValueError("steps: only an answered one ends with an accepted form")
+        too_many = self.refusals("invented_id") > MOST_INVENTED_RETURNS
+        if too_many != (self.ended is Ended.INVENTED):
+            raise ValueError("steps: the returns for invented ids do not fit how it ended")
+        if self.refusals("invented_id") > MOST_INVENTED_RETURNS + 1:
+            raise ValueError("steps: a form went back after the last return for invented ids")
+        try:
+            _ = self.answer
+        except FormatError as error:
+            raise ValueError(str(error)) from None
+        return self

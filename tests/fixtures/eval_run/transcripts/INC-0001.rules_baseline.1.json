@@ -1,0 +1,26 @@
+{
+  "incident_id": "INC-0001",
+  "arm": "rules_baseline",
+  "repetition": 1,
+  "conversation": {
+    "ended": "answered",
+    "error": null,
+    "seconds": 0.01,
+    "requests": [],
+    "steps": [
+      {
+        "kind": "form",
+        "input": {
+          "cause": "resource_exhausted",
+          "object": null,
+          "claims": [{"text": "A rule for memory limits matched", "evidence_ids": ["logs/dbt_build-1:4"]}],
+          "affected_tables": [],
+          "runbook_section": null,
+          "confidence": "high"
+        },
+        "refused": null,
+        "problem": null
+      }
+    ]
+  }
+}

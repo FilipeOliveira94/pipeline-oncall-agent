@@ -1,0 +1,45 @@
+{
+  "incident_id": "INC-0001",
+  "arm": "agent",
+  "repetition": 1,
+  "conversation": {
+    "ended": "answered",
+    "error": null,
+    "seconds": 21.5,
+    "requests": [
+      {"model": "claude-sonnet-5-6", "stop_reason": "tool_use", "usage": {"input_tokens": 1000, "output_tokens": 100, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 4000}},
+      {"model": "claude-sonnet-5-6", "stop_reason": "tool_use", "usage": {"input_tokens": 200, "output_tokens": 300, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 0}},
+      {"model": "claude-sonnet-5-6", "stop_reason": "tool_use", "usage": {"input_tokens": 100, "output_tokens": 300, "cache_read_input_tokens": 5000, "cache_creation_input_tokens": 1000}}
+    ],
+    "steps": [
+      {"kind": "text", "text": "I start with the steps of the run."},
+      {"kind": "call", "tool": "step_runs", "input": {"run": "latest"}, "result": "step_runs:3 dbt_build failed resource_exhausted", "is_error": false},
+      {
+        "kind": "form",
+        "input": {
+          "cause": "resource_exhausted",
+          "object": {"kind": "task", "name": "transform_lakehouse.dbt_build"},
+          "claims": [{"text": "The Gold build reached the memory limit", "evidence_ids": ["step_runs:9"]}],
+          "affected_tables": ["bioguardia_operations.mart_bioguardia_patrol_coverage"],
+          "runbook_section": null,
+          "confidence": "high"
+        },
+        "refused": "invented_id",
+        "problem": "claims.0.evidence_ids.0: is not in the evidence"
+      },
+      {
+        "kind": "form",
+        "input": {
+          "cause": "resource_exhausted",
+          "object": {"kind": "task", "name": "transform_lakehouse.dbt_build"},
+          "claims": [{"text": "The Gold build reached the memory limit", "evidence_ids": ["step_runs:3", "airflow_runs:1"]}],
+          "affected_tables": ["bioguardia_operations.mart_bioguardia_patrol_coverage"],
+          "runbook_section": null,
+          "confidence": "high"
+        },
+        "refused": null,
+        "problem": null
+      }
+    ]
+  }
+}
