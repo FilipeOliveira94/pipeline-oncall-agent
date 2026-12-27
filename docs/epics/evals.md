@@ -29,6 +29,13 @@ With the plan of POA-4, also approved by Filipe on 2026-12-26 ([incident format]
 - **One fact may have several accepted evidence ids,** such as the failure line in the log and its `step_runs` row. Recall counts facts and precision counts ids. This gives more generous numbers than a flat list, and the report says so.
 - **The causes have tie-breaks,** because two can fit. They are in `causes.py` and go into the agent's prompt with the list.
 
+With the plan of POA-5, also approved by Filipe on 2026-12-26:
+
+- **The gate names what is allowed and has no list of what is forbidden.** The names are in `gate.py`, and a source that does not exist yet (the Airflow API paths, the stream log and lineage buckets) is refused until its collector adds it.
+- **POA-9 and POA-15 may add names for sources that `AGENTS.md` already lists,** each with its place in the canary test. Both are Hi risk for that reason.
+- **The agent may count the findings of all eight BioGuardia finding tables,** `fct_bioguardia_watershed_findings` included, whose name the grant pattern of ODP-218 misses.
+- **The gate has no off switch in `src/`.** "Gate off" is a class in `tests/`, which shows that the canary test can fail.
+
 ## Cost estimate
 
 Worked out on 2026-12-26 from the [official prices](https://platform.claude.com/docs/en/about-claude/pricing) and the heaviest conversation of the `governed-metrics-mcp` dry run (7 requests, 45,853 tokens written to the cache, 149,721 read from it, 6,520 output). It assumes that an incident looks like that conversation, and that a baseline run has 12,000 input and 2,000 output tokens. It can be off by a factor of two.

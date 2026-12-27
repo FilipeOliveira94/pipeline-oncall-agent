@@ -5,8 +5,8 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 ## Now
 
 - **Open milestones:** [v0.1.0 Cited diagnosis with measured accuracy](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/1) (current), [v0.2.0 Document index with a quality gate](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/2), [v0.3.0 Draft fixes for known causes](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/3).
-- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form and the list of causes.
-- **Can start now, without the platform:** POA-5 to POA-12, in the order of their dependencies.
+- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form, the list of causes, the model client and the allowlist gate.
+- **Can start now, without the platform:** POA-6 and POA-8 to POA-12, in the order of their dependencies.
 - **Need a running Open Data Platform stack:** POA-13 and POA-14.
 - **Spending:** $0 of the $60 ceiling for v0.1.
 
