@@ -42,10 +42,9 @@ class Buckets:
         bucket, key = self._checked(name)
         # Not a HEAD: its 404 has no text, so a missing bucket would be a missing object.
         answer = self._call(self._client.get_object, Bucket=bucket, Key=key)
-        if answer is None:
-            return False
-        answer["Body"].close()  # Unread.
-        return True
+        if answer is not None:
+            answer["Body"].close()  # Unread.
+        return answer is not None
 
     def names(self, prefix: str) -> tuple[list[str], int]:
         """The names below a prefix, sorted, and how many the gate refused."""

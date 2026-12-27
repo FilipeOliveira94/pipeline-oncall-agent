@@ -37,9 +37,8 @@ class AirflowApi:
         """How many there are, and the runs, newest first. A page is asked for when needed."""
         name = f"api/v2/dags/{'~' if dag_id is None else dag_id}/dagRuns"
         # As in a recording: Postgres puts the runs that have not started first.
-        params: dict[str, Any] = {"order_by": ["-start_date", "-id"]}
-        if state is not None:
-            params["state"] = state
+        order = {"order_by": ["-start_date", "-id"]}
+        params = order if state is None else {**order, "state": state}
         first = self._page(name, "dag_runs", params, 0)
         return first[0], self._runs(name, params, first)
 
