@@ -12,6 +12,7 @@ from evals.produce.__main__ import main
 from evals.produce.incident import Incidents
 from evals.produce.stack import LABEL, PROJECT, LandingObjects, Stack, StackError
 from evals.settings import TELLING
+from evals.split import Places
 
 MARKER = "leakword"  # As a password and in every error text of Docker.
 ASKS = {"inspect", "ls"}  # Commands that change nothing.
@@ -200,7 +201,8 @@ def test_no_variable_or_error_of_the_caller_gets_through(
     assert MARKER not in "".join(env.values())
 
     docker.fails = True
-    incidents = Incidents(LandingObjects(stack), saved=tmp_path / "saved")
+    places = Places(private=tmp_path / "private")
+    incidents = Incidents(LandingObjects(stack), places, saved=tmp_path / "saved")
     assert main(["start", "INC-e967"], stack=stack, incidents=incidents) == 1
     assert main(["down"], stack=stack, incidents=incidents) == 1
     output = "".join(capfd.readouterr())

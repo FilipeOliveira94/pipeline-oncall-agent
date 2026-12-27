@@ -257,9 +257,9 @@ def _check_withheld(entry: Entry, store: Store, now: dt.datetime) -> None:
     late = RELEASE_HOURS[settings.source] + DEADLINE_HOURS + settings.hours_past_the_deadline
     if now < end + dt.timedelta(hours=late):
         raise FaultError("the deadline has not passed by as many hours as the entry says")
-    if entry.scenario == 4:  # The other source did arrive.
-        (other,) = RELEASE_HOURS.keys() - {settings.source}
-        arrived = [drop for drop in drops_of(store, other, day) if drop.complete]
+    (other,) = RELEASE_HOURS.keys() - {settings.source}
+    arrived = [drop for drop in drops_of(store, other, day) if drop.complete]
+    if arrived or entry.scenario == 4:  # There the other source has to be complete.
         _expect(problems(arrived[-1]) if arrived else {NOT_COMPLETE})
 
 

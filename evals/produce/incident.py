@@ -32,7 +32,7 @@ class Refused(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class Incidents:
     store: Store
-    places: Places = field(default_factory=Places)
+    places: Places  # No default: a test that forgot it would read the private folder.
     faults: Mapping[int, Fault] = field(default_factory=lambda: FAULTS)
     saved: Path = SAVED
 

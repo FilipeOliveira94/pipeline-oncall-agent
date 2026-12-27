@@ -1,7 +1,7 @@
 """The file faults on a real throwaway stack, read by the platform's ingestion DAG.
 
 By hand, when no other stack of the platform runs: ``uv run pytest -m integration
-tests/test_produce_live.py``. It takes about 10 minutes and removes the stack at the end.
+tests/test_produce_live.py``. It takes about 25 minutes and removes the stack at the end.
 """
 
 import datetime as dt
@@ -57,7 +57,8 @@ def stack() -> Iterator[Stack]:
 
 def ingest(stack: Stack, source: str, day: int) -> tuple[bool, str]:
     """One run of the ingestion DAG for that day: whether the drop landed, and its log."""
-    command = f"airflow dags test ingest_{source} 2026-12-{day:02d}T03:00:00+00:00 2>&1 || true"
+    end = f"2026-12-{day + 1:02d}T03:00:00+00:00"  # The date of a test run is the day's end.
+    command = f"airflow dags test ingest_{source} {end} 2>&1 || true"
     log = stack.execute("airflow-scheduler", "sh", "-c", command).decode()
     return "stage=land_finished" in log, log
 
