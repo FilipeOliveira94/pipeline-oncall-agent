@@ -171,6 +171,24 @@ A setting can end up in a file, a table or a log, so none may have a word that t
 
 `uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
+### Making a failure
+
+The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures, scenarios 1 to 5, 7 and 8. POA-33 and POA-34 add the others.
+
+| Command (`uv run python -m evals.produce …`) | Does |
+| --- | --- |
+| `up [--commit <commit>]` | Starts a fresh stack on a commit of the platform (default `origin/main`). Refuses while another stack of the platform runs |
+| `start <id>` | Makes the failure and checks that it took effect. For a defect that the simulator planted, it changes nothing and only checks. If it stops halfway, it undoes itself |
+| `check <id>` | Says whether the failure is in place, and no other problem in the same drops |
+| `undo <id>` | Puts back what `start` changed and compares the hashes |
+| `down` | Removes the stack and its data |
+
+- **Only the throwaway stack.** Its Compose project is always `odp-lab`. Before each action, the scripts look at the project, the label and the volumes of the container, and refuse anything that is not theirs.
+- **Neutral traces.** Names, columns, manifests and commands say nothing about a failure that was made. `start` refuses a change with a telling word.
+- **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
+- **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
+- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until the scripts have all 20 failures. From then on they print the id and `ok` or `failed`. The reason and the saved originals go to the private folder.
+
 ### The kept-aside half
 
 `evals/kept_aside.json` has 12 ids, each with the SHA-256 of a salt followed by the entry's file. The entries, the 24 prepared scenarios, the script that prepared them, the random seeds and the salt are only in the private folder. It is all published with the final run, so anyone can repeat the draw.
