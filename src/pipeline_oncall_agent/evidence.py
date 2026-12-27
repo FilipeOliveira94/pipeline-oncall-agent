@@ -32,10 +32,10 @@ Seconds = Annotated[float, Field(ge=0)]
 Layer = Literal["bronze", "silver", "gold"]
 # The shape, not the list: the platform still adds values.
 ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
-LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$", max_length=200)]
-# The id of a dbt test holds its arguments. Real ones pass 300 characters.
-NodeId = Annotated[str, StringConstraints(pattern=r"^\S+$", max_length=1000)]
+LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}"
+LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$")]
+# The name and id of a dbt test hold its arguments. Real ids pass 300 characters.
+NodeName = Annotated[str, StringConstraints(pattern=r"^\S+$", max_length=1000)]
 Read = Callable[[Path, str], str]
 
 
@@ -186,11 +186,11 @@ class TelemetryOffsets(Strict):
 class ManifestNode(Strict):
     """A dbt node. Never its SQL, comments or description."""
 
-    unique_id: NodeId
-    name: Name
+    unique_id: NodeName
+    name: NodeName
     schema_name: Annotated[Name | None, Field(alias="schema")]
     resource_type: Name
-    depends_on: tuple[NodeId, ...]
+    depends_on: tuple[NodeName, ...]
     columns: tuple[Name, ...]
 
 

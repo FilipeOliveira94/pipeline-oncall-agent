@@ -2,6 +2,7 @@
 
 import ast
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,9 @@ import pipeline_oncall_agent
 SRC = Path(__file__).parents[1] / "src"
 # load_evidence reads without the gate by default. Agent code calls Gate.evidence().
 MAY_LOAD = {"evidence.py", "gate.py"}
+# Files outside the evidence: the spending record. A new reader is added here on purpose.
+MAY_READ = {"evidence.py", "gate.py", "schema.py", "model/spending.py"}
+READERS = {"open", "read_text", "read_bytes", "iterdir", "glob", "rglob", "listdir", "walk"}
 
 
 def test_package_imports() -> None:
@@ -50,13 +54,17 @@ def test_agent_code_does_not_import_the_benchmark() -> None:
     assert [f.name for f in files if uses_benchmark(f.read_text())] == []
 
 
-def test_agent_code_loads_evidence_only_through_the_gate() -> None:
+def modules(uses: Callable[[str], bool]) -> set[str]:
     package = SRC / "pipeline_oncall_agent"
-    using = {
-        f.relative_to(package).as_posix()
-        for f in package.rglob("*.py")
-        if uses_ungated_loader(f.read_text())
-    }
+    return {f.relative_to(package).as_posix() for f in package.rglob("*.py") if uses(f.read_text())}
+
+
+def test_agent_code_reads_files_only_where_it_may() -> None:
+    assert modules(lambda code: bool(READERS & names(code))) == MAY_READ
+
+
+def test_agent_code_loads_evidence_only_through_the_gate() -> None:
+    using = modules(uses_ungated_loader)
     assert using <= MAY_LOAD
     assert "gate.py" in using
 

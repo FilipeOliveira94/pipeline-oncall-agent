@@ -49,15 +49,16 @@ FINDING_TABLES = (
     "bioguardia_wildfire.fct_bioguardia_wildfire_quality_findings",
 )
 
+# Lengths have a limit: the error for a name too long for the disk repeats it.
 # An Airflow id as it is in a key: scheduled__2026-12-01T05:00:00+00:00
-_ID = r"[A-Za-z0-9_.:+~-]+"
+_ID = r"[A-Za-z0-9_.:+~-]{1,250}"
 _ALLOWED = {
     # Only the evidence of the gate's own incident.
     Source.REPO: (
         r"incidents/{incident_id}/evidence/"
         rf"(?:incident\.json|(?:{'|'.join(RECORDS)})\.jsonl|logs/{LOG_NAME}\.log)"
     ),
-    Source.PLATFORM_DOCS: r"docs/runbooks/[A-Za-z0-9][A-Za-z0-9_-]*\.md",
+    Source.PLATFORM_DOCS: r"docs/runbooks/[A-Za-z0-9][A-Za-z0-9_-]{0,199}\.md",
     # Not semantic_manifest.json: it has descriptions.
     Source.BUCKETS: (
         rf"odp-airflow-logs/task-logs/dag_id={_ID}/run_id={_ID}/task_id={_ID}/"
@@ -101,6 +102,8 @@ class Gate:
     def evidence(self) -> Evidence:
         """Load the incident, with every file read through this gate."""
         repo = self._folders[Source.REPO]
+        # The loader lists the folder, so a link above it is refused first.
+        self.read(Source.REPO, f"incidents/{self._incident_id}/evidence/incident.json")
         return load_evidence(
             repo / "incidents",
             self._incident_id,

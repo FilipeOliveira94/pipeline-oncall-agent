@@ -197,9 +197,22 @@ def test_link_reaches_the_canary_only_with_the_gate_off(
     assert TOKEN in gate(tree, GateOff).read(source, path)
 
 
-@pytest.mark.parametrize("end", ["\0", "\n", "/", "\\..\\x.md", "%00", "%0A", " ", "\u2025"])
+@pytest.mark.parametrize("linked", ["incidents", f"incidents/{OURS}", EVIDENCE])
+def test_linked_folder_is_not_even_listed(tree: Path, linked: str) -> None:
+    folder = tree / "repo" / linked
+    folder.rename(tree / "elsewhere")
+    folder.symlink_to(tree / "elsewhere")
+    with pytest.raises(Refused):
+        gate(tree).evidence()
+
+
+@pytest.mark.parametrize(
+    "end", ["\0", "\n", "/", "\\..\\x.md", "%00", "%0A", " ", "\u2025", "a" * 5000]
+)
 def test_odd_characters_are_refused(tree: Path, end: str) -> None:
     name = RUNBOOK + end
+    if end == "a" * 5000:  # Too long for the disk, whose error has the whole path.
+        name = f"docs/runbooks/{end}.md"
     if end == "/":  # The normal form drops it, so this is the runbook itself.
         assert gate(tree).read(Source.PLATFORM_DOCS, name) == "harmless"
     else:
@@ -316,7 +329,7 @@ MANIFEST = {
         },
         LONG_TEST: {
             "unique_id": LONG_TEST,
-            "name": "accepted_values_x",
+            "name": LONG_TEST,
             "schema": "dbt_test",
             "resource_type": "test",
             "test_metadata": {"kwargs": {"values": [f"{TOKEN}argument"]}},
@@ -355,7 +368,7 @@ def test_only_the_allowed_fields_of_a_manifest_pass() -> None:
         },
         {
             "unique_id": LONG_TEST,
-            "name": "accepted_values_x",
+            "name": LONG_TEST,
             "schema": "dbt_test",
             "resource_type": "test",
             "depends_on": ("model.odp.fct_a",),
