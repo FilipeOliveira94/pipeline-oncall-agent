@@ -51,6 +51,7 @@ With the plan of POA-8, approved by Filipe on 2026-12-27:
 - **A mistake of shape is not a wrong diagnosis.** In the first full run of `governed-metrics-mcp`, two of three "wrong" answers had the right values in another shape. Here the form goes back, and a conversation without a valid form is "no valid answer", apart from the wrong ones.
 - **A run keeps its own copy of the answers and the prices.** Its score and cost stay the same when an answer, a recording or a price changes later.
 - **The table overlap leaves out incidents with no affected table.** Two empty lists would count as a full overlap and raise the mean.
+- **The overlap on the Gold tables alone is shown beside the one over all layers.** A missing operations drop puts about 45 Bronze and Silver tables on the list next to at most 31 Gold ones, which would hide how the Gold ones went. An incident with no expected Gold table has no value there. A table is Gold by its schema (`GOLD_SCHEMAS` in `incident_set.py`), and an expected table in a schema that is neither Bronze, Silver nor Gold is refused.
 - **The issue was split in three:** the scorer (POA-8), the runner with the answer instructions (POA-28) and the report (POA-29).
 
 ## Scoring a run

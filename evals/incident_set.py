@@ -24,6 +24,23 @@ Difficulty = Literal["direct", "indirect"]
 ScoredField = Literal[
     "cause", "object", "affected_tables", "facts", "question", "origin", "difficulty"
 ]
+# The schemas of the platform's dbt/dbt_project.yml at e8713e2, without `gold_audit`. It is
+# bookkeeping, as `gold_staging` and `silver_audit` are, and its tables are never expected.
+GOLD_SCHEMAS = frozenset(
+    "gold_shared brazil_geography marketplace_operations customer_crm seller_acquisition"
+    " catalog_commerce storefront_behavior olist_synth_operations bioguardia_shared"
+    " bioguardia_biodiversity bioguardia_operations bioguardia_restoration bioguardia_watershed"
+    " bioguardia_reconciliation bioguardia_wildfire".split()
+)
+_LAYERS = GOLD_SCHEMAS | {"bronze", "silver"}
+
+
+def _schema(table: str) -> str:
+    return table.partition(".")[0]
+
+
+def is_gold(table: str) -> bool:
+    return _schema(table) in GOLD_SCHEMAS
 
 
 class Change(Strict):
@@ -69,6 +86,9 @@ class SetEntry(Strict):
             raise ValueError("origin and difficulty: do not fit the expected cause")
         if not all(self.has(i) for fact in self.facts for i in fact.evidence_ids):
             raise ValueError("facts: an id is not in the evidence")
+        # A new schema has to be added above, or its tables would be missing from the Gold overlap.
+        if not {_schema(table) for table in self.expected.affected_tables} <= _LAYERS:
+            raise ValueError("affected_tables: one is not in a Bronze, Silver or Gold schema")
         return self
 
 

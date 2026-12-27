@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
-from evals.incident_set import SetEntry
+from evals.incident_set import SetEntry, is_gold
 from pipeline_oncall_agent.answer import Answer, FaultObject
 from pipeline_oncall_agent.causes import UNKNOWN, Cause
 from pipeline_oncall_agent.conversation import Conversation, Ended
@@ -44,6 +44,10 @@ class Score:
     # expected, because two empty lists would count as a full overlap.
     tables_shared: int | None
     tables_either: int | None
+    # The same on the Gold tables of both lists. A late drop puts more Bronze and Silver tables on
+    # the list than Gold ones, and they would hide how the Gold ones went.
+    gold_tables_shared: int | None
+    gold_tables_either: int | None
     # What was wrong with the object, or why there is no valid answer.
     note: str | None
 
@@ -72,6 +76,8 @@ def _scored(entry: SetEntry, outcome: Outcome, answer: Answer | None, note: str 
     proofs = [set(fact.evidence_ids) for fact in entry.facts]
     expected = set(entry.expected.affected_tables)
     given = set(answer.affected_tables) if answer else set()
+    shared, either = _overlap(expected, given)
+    gold_shared, gold_either = _overlap(set(filter(is_gold, expected)), set(filter(is_gold, given)))
     wrong = outcome is Outcome.WRONG
     wrong_object = outcome is Outcome.CAUSE_ALONE and answer is not None and answer.object
     return Score(
@@ -85,10 +91,16 @@ def _scored(entry: SetEntry, outcome: Outcome, answer: Answer | None, note: str 
         facts=len(proofs),
         ids_right=len(cited & set().union(*proofs)),
         ids_cited=len(cited),
-        tables_shared=len(expected & given) if expected else None,
-        tables_either=len(expected | given) if expected else None,
+        tables_shared=shared,
+        tables_either=either,
+        gold_tables_shared=gold_shared,
+        gold_tables_either=gold_either,
         note=note,
     )
+
+
+def _overlap(expected: set[str], given: set[str]) -> tuple[int, int] | tuple[None, None]:
+    return (len(expected & given), len(expected | given)) if expected else (None, None)
 
 
 def _difference(given: FaultObject | None, expected: FaultObject | None) -> str:
