@@ -5,14 +5,16 @@ affected tables and two facts. The first fact has three accepted ids, the second
 INC-0002 is a healthy run with one fact.
 """
 
+import json
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from evals.incident_set import build_entry
+from evals.incident_set import SetEntry, build_entry
 from evals.score import Outcome, Score, score
 from pipeline_oncall_agent.conversation import Conversation, Ended, Form
+from pipeline_oncall_agent.schema import FormatError, parse
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MART = "bioguardia_operations.mart_bioguardia_patrol_coverage"
@@ -59,8 +61,10 @@ def ends(ended: Ended) -> Conversation:
 
 
 def worked_out(
-    outcome, points, *, confident=False, alarm=False, facts, ids, tables, note=None
+    outcome, points, *, confident=False, alarm=False, facts, ids, tables, gold=(), note=None
 ) -> Score:
+    """`gold` is left out where every table of the case is Gold, so that both overlaps agree."""
+    gold = tables if gold == () else gold
     return Score(
         outcome=outcome,
         points=Decimal(points),
@@ -72,6 +76,8 @@ def worked_out(
         ids_cited=ids[1],
         tables_shared=tables[0] if tables else None,
         tables_either=tables[1] if tables else None,
+        gold_tables_shared=gold[0] if gold else None,
+        gold_tables_either=gold[1] if gold else None,
         note=note,
     )
 
@@ -92,7 +98,7 @@ ON_THE_FAILURE = {
             ["lineage:1", "logs/dbt_build-1:3"],
             ["airflow_runs:1", "lineage:1"],
         ),
-        worked_out(RIGHT, "1", facts=(2, 2), ids=(2, 3), tables=(1, 3)),
+        worked_out(RIGHT, "1", facts=(2, 2), ids=(2, 3), tables=(1, 3), gold=(1, 2)),
     ),
     "right, by two ids of the same fact": (
         gives(EXHAUSTED, BUILD, [MART, FINDINGS], ["lineage:1", "step_runs:3"]),
@@ -174,6 +180,45 @@ def test_answers_on_the_failure(given: Conversation, expected: Score) -> None:
 @pytest.mark.parametrize(("given", "expected"), ON_THE_HEALTHY_RUN.values(), ids=ON_THE_HEALTHY_RUN)
 def test_answers_on_the_healthy_run(given: Conversation, expected: Score) -> None:
     assert score(HEALTHY, given) == expected
+
+
+def with_tables(*tables: str) -> SetEntry:
+    data = FAILURE.model_dump(mode="json")
+    data["expected"]["affected_tables"] = tables
+    return parse(SetEntry, json.dumps(data), "entry")
+
+
+LOWER = ["bronze.bioguardia_ops__patrols", OTHER]
+# Gold, and not of BioGuardia: an open check can hold it too.
+PRICES = "catalog_commerce.mart_catalog_prices"
+
+
+@pytest.mark.parametrize(
+    ("expected", "given", "tables", "gold"),
+    [
+        ([*LOWER, MART, PRICES], [*LOWER, MART, PRICES], (4, 4), (2, 2)),
+        ([*LOWER, MART, PRICES], LOWER, (2, 4), (0, 2)),
+        ([*LOWER, MART, PRICES], [PRICES, MART], (2, 4), (2, 2)),
+        ([*LOWER, MART, PRICES], [MART, FINDINGS], (1, 5), (1, 3)),
+        ([*LOWER, MART, PRICES], [], (0, 4), (0, 2)),
+        # A bookkeeping table is never expected. It lowers the main overlap and is not Gold.
+        ([MART, PRICES], [MART, PRICES, "gold_audit.gold_applied_changes"], (2, 3), (2, 2)),
+        ([MART, PRICES], [MART, PRICES, "gold_staging.x", "silver_audit.y"], (2, 4), (2, 2)),
+        # No Gold table is expected: no value, also when the answer names one.
+        (LOWER, [*LOWER, MART], (2, 3), None),
+        (LOWER, LOWER, (2, 2), None),
+    ],
+)
+def test_the_overlap_on_all_tables_and_on_gold_alone(expected, given, tables, gold) -> None:
+    found = score(with_tables(*expected), gives(EXHAUSTED, BUILD, given, ["step_runs:3"]))
+    right = worked_out(RIGHT, "1", facts=(1, 2), ids=(1, 1), tables=tables, gold=gold)
+    assert found == right
+
+
+@pytest.mark.parametrize("schema", ["silver_audit", "gold_audit", "gold_staging", "gold", "sliver"])
+def test_only_a_table_of_a_known_layer_can_be_expected(schema: str) -> None:
+    with pytest.raises(FormatError, match="affected_tables: one is not in a Bronze, Silver"):
+        with_tables(MART, f"{schema}.some_table")
 
 
 @pytest.mark.parametrize(
