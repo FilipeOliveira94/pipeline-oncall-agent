@@ -93,7 +93,8 @@ class Collectors:
         return pick(lines, search, self._limits, found.notes, self._clean)
 
     def log_lines(self, source: TaskSource | ServiceSource) -> Iterator[LogLine]:
-        """Every line of a log, clean and not shortened. For the recorder, not for a model.
+        """Every line of a log, clean, and shortened only when it is longer than ``MAX_LINE``.
+        For the recorder, not for a model.
 
         A log that is not there is a ``LookupError``, so nobody takes it for an empty one.
         """
