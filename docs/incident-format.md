@@ -198,7 +198,7 @@ mv -f before-<n>/secret.json . &&
 mv before-<n> "$refused/"
 ```
 
-A run that is killed, not one that fails, can leave files half changed and a `before-<n>` that belongs to no correction. After any run that did not end well, `evals.split check` says whether the files are still the committed ones. If they are not, Filipe puts them back in the same way.
+A run that fails puts everything back by itself. A run that is killed cannot, and `check` may not notice. After one, Filipe first restores `evals/incidents` and `evals/kept_aside.json` with git. Then, if there is a `before-<n>` with `<n>` one more than the corrections in `kept_aside.json`, he uses the commands above with that `<n>`. If they stop because it has no `secret.json`, no hidden file was changed, and he only moves that folder away.
 
 ## Settled and open fields
 
