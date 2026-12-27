@@ -1,0 +1,299 @@
+"""The throwaway stack of the Open Data Platform, and the guard in front of it.
+
+The project name is fixed here. No argument, environment variable or ``.env`` file
+can point these commands at another stack. It is also neutral, because container
+names reach Java's error texts through reverse DNS.
+"""
+
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+PROJECT = "odp-lab"
+LABEL = "odp-lab.throwaway"
+PLATFORM = Path.home() / "open-data-platform"
+FOLDER = Path.home() / ".local/share/pipeline-oncall-agent/stack"
+SERVICES = ("postgres", "minio", "airflow-apiserver", "airflow-scheduler", "airflow-dag-processor")
+STORE_SERVICE = "airflow-scheduler"  # Has boto3 and the login of the object store.
+
+_COMPOSE = "com.docker.compose"
+_PASSED = ("PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
+_ACCOUNTS = ("POSTGRES", "MINIO_ROOT", "ODP_SOURCE_READER", "ODP_CDC", "AIRFLOW_ADMIN")
+_SECRETS = (*(f"{name}_PASSWORD" for name in _ACCOUNTS), "AIRFLOW_JWT_SECRET")
+# Runs in the container. What to read or write is on stdin, so no process list has it.
+# The content types are the ones that the platform's simulator sets.
+_OBJECTS = """
+import json, os, sys, boto3
+from botocore.config import Config
+env, stdin, stdout = os.environ, sys.stdin.buffer, sys.stdout.buffer
+request, bucket = json.loads(stdin.readline()), env["ODP_LANDING_BUCKET"]
+s3 = boto3.client(
+    "s3",
+    endpoint_url=env["MINIO_ENDPOINT_URL"],
+    region_name=env["MINIO_REGION"],
+    aws_access_key_id=env["MINIO_ROOT_USER"],
+    aws_secret_access_key=env["MINIO_ROOT_PASSWORD"],
+    config=Config(s3={"addressing_style": "path"}),
+)
+if "read" in request:
+    pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=request["read"])
+    keys = [one["Key"] for page in pages for one in page.get("Contents", ())]
+    found = [s3.get_object(Bucket=bucket, Key=key)["Body"].read() for key in keys]
+    stdout.write(json.dumps([[k, len(body)] for k, body in zip(keys, found)]).encode() + b"\\n")
+    stdout.write(b"".join(found))
+for key, size in request.get("write", ()):
+    if size is None:
+        s3.delete_object(Bucket=bucket, Key=key)
+    else:
+        kind = "application/gzip" if key.endswith(".gz") else "application/json"
+        s3.put_object(Bucket=bucket, Key=key, Body=stdin.read(size), ContentType=kind)
+"""
+
+Run = Callable[..., subprocess.CompletedProcess[bytes]]
+
+
+class StackError(RuntimeError):
+    """Safe to print: a fixed text, and a service, project or commit at most."""
+
+
+class Stack:
+    def __init__(self, run: Run = subprocess.run, folder: Path = FOLDER) -> None:
+        self._run = run
+        self.folder = folder
+
+    # --- What is there -----------------------------------------------------------
+
+    def container(self, service: str) -> str:
+        """The id of the running container, after the guard."""
+        ids = self._ids("container", f"label={_COMPOSE}.service={service}", "status=running")
+        found = [
+            one
+            for one in self._inspect("container", ids)
+            if one["Config"]["Labels"].get(f"{_COMPOSE}.oneoff", "False") == "False"
+        ]
+        if len(found) != 1:
+            raise StackError(f"the throwaway stack has no running {service}")
+        self._guard(found, service)
+        return found[0]["Id"]
+
+    def _guard(self, containers: Iterable[Mapping[str, Any]], service: str | None = None) -> None:
+        """Refuse what is not ours: another project, no label, or data outside the stack."""
+        volumes = set()
+        for one in containers:
+            labels = one["Config"]["Labels"] or {}
+            if (
+                labels.get(f"{_COMPOSE}.project") != PROJECT
+                or labels.get(LABEL) != "yes"
+                or (service and labels.get(f"{_COMPOSE}.service") != service)
+            ):
+                raise StackError("this is not the throwaway stack; nothing was done")
+            for mount in one["Mounts"]:
+                if mount["Type"] == "volume":
+                    volumes.add(mount["Name"])
+                elif not Path(mount["Source"]).is_relative_to(self.folder):
+                    raise StackError("the stack uses a folder that is not its own; nothing done")
+        self._guard_volumes(volumes)
+
+    def _guard_volumes(self, names: Iterable[str]) -> None:
+        for one in self._inspect("volume", sorted(names)):
+            labels = one["Labels"] or {}
+            if "com.docker.volume.anonymous" in labels and not one["Options"]:
+                continue  # An image made it for one container.
+            if labels.get(f"{_COMPOSE}.project") != PROJECT or labels.get(LABEL) != "yes":
+                raise StackError("a volume is not of the throwaway stack; nothing was done")
+            if one["Options"]:
+                raise StackError("a volume is bound to a folder; nothing was done")
+
+    def _ids(self, kind: str, *filters: str) -> list[str]:
+        options = ["--all", "--no-trunc"] if kind == "container" else []
+        for one in (f"label={_COMPOSE}.project={PROJECT}", *filters):
+            options += ["--filter", one]
+        return self._docker(kind, "ls", "--quiet", *options).decode().split()
+
+    def _inspect(self, kind: str, ids: Sequence[str]) -> list[dict[str, Any]]:
+        return json.loads(self._docker(kind, "inspect", *ids)) if ids else []
+
+    # --- What a fault or the recorder does in it -----------------------------------
+
+    def execute(self, service: str, *command: str, stdin: bytes = b"") -> bytes:
+        return self._docker("exec", "-i", self.container(service), *command, stdin=stdin)
+
+    def generate(self, seed: int, first: str, last: str) -> None:
+        """Publish the drops of these days. The seed goes only into the environment."""
+        self.container("minio")
+        env = {"ODP_BIOGUARDIA_SEED": str(seed), "ODP_BIOGUARDIA_SCALE": "0.1"}
+        command = ("export", "generate", "--start", first, "--end", last, "--workers", "4")
+        self._compose("run", "--rm", "-T", "bioguardia-ops-export", *command, env=env)
+
+    # --- Up and down -----------------------------------------------------------------
+
+    def up(self, commit: str = "origin/main", services: Sequence[str] = SERVICES) -> str:
+        """Start a fresh stack on a commit of the platform. Returns the commit."""
+        self._refuse_beside_another()
+        if self.folder.exists() or self._ids("container") or self._ids("volume"):
+            raise StackError("there is a throwaway stack already; take it down first")
+        found = self._command(
+            "git", "-C", str(PLATFORM), "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"
+        )
+        sha = found.decode().strip()
+        self.folder.mkdir(parents=True, mode=0o700)
+        try:
+            self._unpack(sha)
+            self._write_settings()
+            self._write_override()
+        except BaseException:
+            shutil.rmtree(self.folder)  # Made a moment ago, and nothing runs on it.
+            raise
+        self._compose("up", "-d", "--no-build", "--wait", *services, timeout=900)
+        for service in services:
+            self.container(service)
+        return sha
+
+    def _refuse_beside_another(self) -> None:
+        running = self._docker("container", "ls", "--quiet").decode().split()
+        for one in self._inspect("container", running):
+            labels = one["Config"]["Labels"] or {}
+            project = labels.get(f"{_COMPOSE}.project", "")
+            files = labels.get(f"{_COMPOSE}.project.config_files", "")
+            names = (project, one["Name"].lstrip("/"), one["Config"]["Image"])
+            if project != PROJECT and (
+                "open-data-platform" in files or any(name.startswith("odp") for name in names)
+            ):
+                raise StackError("another stack of the platform is running; it has its turn")
+
+    def _unpack(self, sha: str) -> None:
+        platform = self.folder / "platform"
+        with tempfile.TemporaryFile() as archive:
+            archive.write(self._command("git", "-C", str(PLATFORM), "archive", sha))
+            archive.seek(0)
+            with tarfile.open(fileobj=archive) as tar:
+                tar.extractall(platform, filter="data")
+        # Docker would create these as root.
+        for name in ("data/raw", ".local/spark-ivy"):
+            (platform / name).mkdir(parents=True, exist_ok=True)
+
+    def _write_settings(self) -> None:
+        trino = self.folder / "trino"
+        env = {"ODP_TRINO_SECRETS_DIR": str(trino), "PYTHONPATH": str(self.folder / "platform/src")}
+        self._command(sys.executable, "-m", "open_data_platform.trino_auth", "setup", env=env)
+        # Random and long, so that a search for them in a recording proves something.
+        lines = [f"{name}={secrets.token_hex(20)}" for name in _SECRETS]
+        settings = self.folder / "settings.env"
+        settings.touch(mode=0o600)
+        settings.write_text("\n".join([*lines, f"ODP_TRINO_SECRETS_DIR={trino}", ""]))
+
+    def _write_override(self) -> None:
+        """Every service and volume gets the label. No fixed container name, no host port."""
+        config = json.loads(
+            self._compose("--profile", "*", "config", "--format", "json", override=False)
+        )
+        lines = ["services:"]
+        for name in config["services"]:
+            lines += [
+                f"  {name}:",
+                "    container_name: !reset null",
+                "    ports: !reset []",
+                f'    labels: {{{LABEL}: "yes"}}',
+            ]
+        lines.append("volumes:")
+        lines += [f'  {name}: {{labels: {{{LABEL}: "yes"}}}}' for name in config["volumes"]]
+        lines += ["networks:", f'  default: {{labels: {{{LABEL}: "yes"}}}}', ""]
+        (self.folder / "override.yml").write_text("\n".join(lines))
+
+    def down(self) -> None:
+        """Remove the stack and its data: only what has the project's name and the label."""
+        containers, volumes, networks = map(self._ids, ("container", "volume", "network"))
+        self._guard(self._inspect("container", containers))
+        self._guard_volumes(volumes)
+        for one in self._inspect("network", networks):
+            if one["Labels"].get(LABEL) != "yes":
+                raise StackError("a network is not of the throwaway stack; nothing was done")
+        for command, ids in (
+            (("container", "rm", "--force", "--volumes"), containers),
+            (("volume", "rm"), volumes),
+            (("network", "rm"), networks),
+        ):
+            if ids:
+                self._docker(*command, *ids)
+        if self.folder.exists():
+            shutil.rmtree(self.folder)
+
+    # --- Commands --------------------------------------------------------------------
+
+    def _compose(
+        self,
+        *command: str,
+        env: Mapping[str, str] | None = None,
+        override: bool = True,
+        timeout: int = 600,
+    ) -> bytes:
+        files = [self.folder / "platform/docker-compose.yml"]
+        if override:
+            files.append(self.folder / "override.yml")
+        return self._docker(
+            *("compose", "--project-name", PROJECT),
+            *("--env-file", str(self.folder / "settings.env")),
+            *(part for file in files for part in ("--file", str(file))),
+            *command,
+            env=env,
+            timeout=timeout,
+        )
+
+    def _docker(self, *arguments: str, **options: Any) -> bytes:
+        return self._command("docker", *arguments, **options)
+
+    def _command(
+        self,
+        *command: str,
+        stdin: bytes = b"",
+        env: Mapping[str, str] | None = None,
+        timeout: int = 300,
+    ) -> bytes:
+        """What it prints on failure is not repeated: it can hold a password or a row."""
+        # Not the caller's environment: a variable there wins over the settings file.
+        clean = {name: os.environ[name] for name in _PASSED if name in os.environ}
+        try:
+            done = self._run(
+                command,
+                input=stdin,
+                env={**clean, **(env or {})},
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            done = None
+        if done is None or done.returncode != 0:
+            raise StackError(f"a {Path(command[0]).name} command failed")
+        return done.stdout
+
+
+class LandingObjects:
+    """The objects of the landing bucket, read and written from inside the stack."""
+
+    def __init__(self, stack: Stack) -> None:
+        self._stack = stack
+
+    def read(self, prefix: str) -> dict[str, bytes]:
+        head, _, bodies = self._ask({"read": prefix}).partition(b"\n")
+        found, start = {}, 0
+        for key, size in json.loads(head):
+            found[key] = bodies[start : start + size]
+            start += size
+        return found
+
+    def write(self, changes: Mapping[str, bytes | None]) -> None:
+        sizes = [(key, None if body is None else len(body)) for key, body in changes.items()]
+        self._ask({"write": sizes}, b"".join(body or b"" for body in changes.values()))
+
+    def _ask(self, request: Mapping[str, Any], content: bytes = b"") -> bytes:
+        stdin = json.dumps(request).encode() + b"\n" + content
+        return self._stack.execute(STORE_SERVICE, "python", "-c", _OBJECTS, stdin=stdin)

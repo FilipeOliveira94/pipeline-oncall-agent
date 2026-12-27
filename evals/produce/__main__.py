@@ -1,16 +1,19 @@
-"""Repeats the benchmark's failures on a throwaway stack.
+"""Repeats the benchmark's failures on a throwaway stack of the platform.
 
-``python -m evals.produce ready`` needs no stack.
+``ready`` needs no stack. ``up`` starts one of its own and refuses beside another.
 """
 
 import argparse
 import sys
+import warnings
 from collections.abc import Sequence
 
 from evals.catalogue import load_entry
+from evals.produce.incident import Incidents, outcome
+from evals.produce.stack import LandingObjects, Stack, StackError
 from evals.settings import follows, settings_of
 from evals.split import KeptAside, Places
-from pipeline_oncall_agent.schema import FormatError, parse, read_text
+from pipeline_oncall_agent.schema import parse, read_text
 
 
 def ready(places: Places) -> bool:
@@ -24,7 +27,7 @@ def ready(places: Places) -> bool:
         try:
             settings_of(load_entry(path))
             print(f"{path.stem}: settings ok")
-        except FormatError as error:
+        except ValueError as error:  # A FormatError, or a file with the wrong name.
             all_ok = False
             print(f"failed: {error}")
     hidden_ok = _hidden_follow(places)
@@ -33,22 +36,58 @@ def ready(places: Places) -> bool:
 
 
 def _hidden_follow(places: Places) -> bool:
-    try:
-        text = read_text(places.kept_aside, "kept_aside.json")
-        committed = parse(KeptAside, text, "kept_aside.json").hashes
-        entries = [load_entry(path) for path in sorted(places.hidden.iterdir())]
-        # A list, not a generator: a wrong first entry must not take less time.
-        return {e.incident_id for e in entries} == set(committed) and all([*map(follows, entries)])
-    except Exception:  # Whatever it is, it could say what an entry has.
-        return False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # A warning about a pattern would tell of it.
+        try:
+            text = read_text(places.kept_aside, "kept_aside.json")
+            committed = parse(KeptAside, text, "kept_aside.json").hashes
+            entries = [load_entry(path) for path in sorted(places.hidden.iterdir())]
+            # A list, not a generator: a wrong first entry must not take less time.
+            all_follow = all([*map(follows, entries)])
+            return all_follow and {entry.incident_id for entry in entries} == set(committed)
+        except Exception:  # Whatever it is, it could say what an entry has.
+            return False
 
 
-def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    places: Places | None = None,
+    stack: Stack | None = None,
+    incidents: Incidents | None = None,
+) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.produce", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ready", help="whether the entries follow the settings contract")
-    parser.parse_args(argv)
-    return 0 if ready(places or Places()) else 1
+    up = commands.add_parser("up", help="start a fresh throwaway stack")
+    up.add_argument("--commit", default="origin/main", help="of the platform")
+    commands.add_parser("down", help="remove the throwaway stack and its data")
+    for action, what in (
+        ("start", "make the failure of an incident"),
+        ("check", "whether the failure is in place"),
+        ("undo", "put back what the start changed"),
+    ):
+        commands.add_parser(action, help=what).add_argument("incident")
+    args = parser.parse_args(argv)
+    places = places or Places()
+    if args.command == "ready":
+        return 0 if ready(places) else 1
+    stack = stack or Stack()
+    incidents = incidents or Incidents(LandingObjects(stack), places)
+    if args.command in ("start", "check", "undo"):
+        ok, line = outcome(incidents, args.command, args.incident)
+        print(line)
+        return 0 if ok else 1
+    try:
+        if args.command == "up":
+            print(f"up, on the platform's commit {stack.up(args.commit)}")
+        else:
+            stack.down()
+            incidents.forget()
+            print("down, and its data is gone")
+    except StackError as error:
+        print(f"failed: {error}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
