@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
 from anthropic.types import Message
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from pipeline_oncall_agent.answer import Answer
 from pipeline_oncall_agent.model.client import ModelClient
@@ -149,9 +149,9 @@ class Draft:
         """For a stop from outside. A stop that came just after the end changes nothing: with an
         accepted form as its last step, the conversation is answered."""
         for ended in (Ended.ANSWERED, Ended.INVENTED):
-            with suppress(ValidationError):
+            with suppress(ValueError):
                 return self._as(ended, None, self.steps)
-        with suppress(ValidationError):
+        with suppress(ValueError):
             return self._as(Ended.ERROR, error, self.steps)
         # The steps contradict each other, which is a bug in the arm. The requests did cost money.
         return self._as(Ended.ERROR, error, [])
@@ -159,6 +159,8 @@ class Draft:
     def _as(
         self, ended: Ended, error: str | None, steps: Sequence[Remark | Call | Form]
     ) -> Conversation:
+        if self._client and not self.requests and ended is not Ended.ERROR:
+            raise ValueError("an arm with a model ended without asking it")
         return Conversation(
             ended=ended,
             error=error,

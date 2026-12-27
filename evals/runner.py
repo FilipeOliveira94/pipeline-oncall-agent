@@ -27,10 +27,13 @@ from evals.catalogue import load_entry
 from evals.incident_set import IncidentSet, build_set, set_hash
 from evals.record import Arm, ModelUsed, Run, RunInfo, Spent, Transcript, load_run, write_text
 from evals.results import cost, sheet_text
+from evals.split import KeptAside
 from pipeline_oncall_agent.conversation import Conversation, Draft, Ended
 from pipeline_oncall_agent.gate import Gate, Refused
 from pipeline_oncall_agent.model import client as model_client
+from pipeline_oncall_agent.model import spending
 from pipeline_oncall_agent.model.client import MAX_OUTPUT_TOKENS, SDK, Effort, ModelClient
+from pipeline_oncall_agent.model.credentials import redacted
 from pipeline_oncall_agent.model.errors import ApiFailure, PaidRunError
 from pipeline_oncall_agent.model.limits import Stage
 from pipeline_oncall_agent.model.prices import (
@@ -40,7 +43,7 @@ from pipeline_oncall_agent.model.prices import (
     price_of,
 )
 from pipeline_oncall_agent.model.spending import spending_of_run
-from pipeline_oncall_agent.schema import FormatError
+from pipeline_oncall_agent.schema import FormatError, parse, read_text
 
 ROOT = Path(__file__).parents[1]
 # Everything but the files that runs write.
@@ -119,6 +122,10 @@ def _incident_set(repo: Path, stage: Stage) -> IncidentSet:
     recorded = {folder.name for folder in answers.iterdir()} if answers.is_dir() else set()
     if not recorded:
         raise RunError("no incident is recorded yet: POA-14 records the first ones")
+    file = "kept_aside.json"
+    hashes = parse(KeptAside, read_text(repo / "evals" / file, file), file).hashes
+    if aside := recorded & hashes.keys():
+        raise RunError(f"{min(aside)} is kept aside: no run before the final one may have it")
     entries = {}
     if stage is Stage.DEVELOPMENT:
         files = sorted((repo / "evals" / "incidents").iterdir())
@@ -210,8 +217,13 @@ def _git(repo: Path, *arguments: str) -> str:
 
 
 def _check_unchanged(earlier: Run, info: RunInfo, repo: Path) -> None:
-    if not earlier.missing:
+    conversations = cost(earlier, [*earlier.transcripts, *earlier.failed])
+    # A complete run whose total does not cover it goes on, to write the total again.
+    if not earlier.missing and earlier.spending.settled_usd >= conversations:
         raise RunError(f"{info.id} is complete")
+    known = max(earlier.spending.settled_usd, conversations)
+    if spending_of_run(info.id).settled < known:
+        raise RunError(f"the spending record here has less than the {known:.4f} USD of {info.id}")
     now, before = (
         i.model_dump(exclude={"id", "started_at", "commit"}) for i in (info, earlier.info)
     )
@@ -256,7 +268,8 @@ def _ask_all(
             # First, so that no conversation is there without its cost.
             _save_spending(path)
         finally:
-            write_text(file, transcript.model_dump_json(indent=1) + "\n")
+            # `write_text` refuses anything like a key. Here that would lose what was paid for.
+            write_text(file, redacted(transcript.model_dump_json(indent=1)) + "\n")
         say(f"{name}: {found.ended}, {len(found.requests)} requests")
         if stop is not None:
             raise RunError(
@@ -285,7 +298,8 @@ def _reason(error: BaseException) -> str:
     if isinstance(error, ApiFailure):
         return f"API: {error}"
     if isinstance(error, PaidRunError | FormatError | Refused):
-        return str(error)
+        # The path of the spending record has the name of a home folder.
+        return str(error).replace(f" {spending.record_path()}", "")
     last = traceback.extract_tb(error.__traceback__)[-1]
     return f"{type(error).__name__} at {Path(last.filename).name}:{last.lineno}"
 
@@ -344,9 +358,14 @@ def _alone(path: Path) -> Iterator[None]:
 
 @contextmanager
 def _terminated_as_by_hand() -> Iterator[None]:
-    """`kill` stops a run as Ctrl+C does, so it keeps its conversation too."""
-    before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    """`kill` and a closed terminal stop a run as Ctrl+C does, so it keeps its conversation too."""
+    before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
+    for number, handler in before.items():
+        # Under `nohup` the second one is ignored, and stays so.
+        if handler is not signal.SIG_IGN:
+            signal.signal(number, signal.default_int_handler)
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, before)
+        for number, handler in before.items():
+            signal.signal(number, handler)

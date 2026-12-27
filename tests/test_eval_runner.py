@@ -23,7 +23,7 @@ from evals.incident_set import SetEntry, build_set
 from evals.record import Arm, load_run
 from evals.results import cost, sheet_text
 from evals.run import main
-from pipeline_oncall_agent.conversation import Ended, Form
+from pipeline_oncall_agent.conversation import Ended, Form, Remark
 from pipeline_oncall_agent.gate import Gate
 from pipeline_oncall_agent.model.client import ModelClient
 from pipeline_oncall_agent.model.credentials import KEY_VARIABLE
@@ -60,6 +60,7 @@ def repo(tmp_path) -> Path:
     path = tmp_path / "repo"
     shutil.copytree(FIXTURES / "incidents", path / "incidents")
     shutil.copytree(FIXTURES / "answers", path / "evals" / "answers")
+    shutil.copy(ROOT / "evals/kept_aside.json", path / "evals")
     git(path, "init", "-q")
     commit(path)
     return path
@@ -380,9 +381,15 @@ def terminated(_body) -> httpx2.Response:
     return says()
 
 
+def terminal_closed(_body) -> httpx2.Response:
+    os.kill(os.getpid(), signal.SIGHUP)
+    return says()
+
+
 STOPS = {
     "by hand": (ctrl_c, "stopped by hand", 1),
     "terminated": (terminated, "stopped by hand", 1),
+    "terminal closed": (terminal_closed, "stopped by hand", 1),
     "the API": (fails(400, "PAT-000123"), "API: BadRequestError 400 req_failed1", 0),
     "a bug": (says(), "KeyError at test_eval_runner.py:", 0),
 }
@@ -442,16 +449,52 @@ def test_a_stop_just_after_the_answer_does_not_lose_it(repo, run, arms) -> None:
     assert not load_run(path).failed
 
 
-def test_the_conversation_is_kept_when_the_spending_record_breaks(repo, run, arms, record) -> None:
+def test_a_broken_spending_record_loses_no_conversation(repo, run, arms, record, capsys) -> None:
+    """And once it is repaired, the complete run gets its total."""
+
     def breaks(question, gate, draft) -> Ended:
-        ended = asks_once(question, gate, draft)
+        draft.ask([])
         with record.open("a") as file:
             file.write("half a li")
-        return ended
+        if "patrol" not in question:
+            draft.ask([])
+        return submit(draft)
 
     arms[Arm.AGENT] = ArmSetup(breaks, "Diagnose.")
+    assert run(always(), *DRY, "--incident", "INC-0002") == 1
+    [failed] = (only_run(repo) / "failed").iterdir()
+    assert "the spending record cannot be read" in failed.read_text()
+    assert str(record.parent) not in failed.read_text()
+    shutil.rmtree(repo / RUNS)
+    record.unlink()
+
+    options = (*DRY, "--incident", "INC-0001")
+    assert run(always(), *options) == 1
+    path = only_run(repo)
+    assert load_run(path).missing == [] and load_run(path).spending.settled_usd == 0
+    record.write_text(record.read_text().removesuffix("half a li"))
+    assert run(model := always(), *options, "--resume", path.name) == 0
+    assert load_run(path).spending.settled_usd == Decimal("0.003") and not model.requests
+
+
+def test_an_arm_that_never_asked_its_model_has_no_transcript(repo, run, arms) -> None:
+    """The run could not be loaded with one, and so not go on."""
+    arms[Arm.AGENT] = ArmSetup(rules, "Diagnose.")
     assert run(always(), *DRY) == 1
-    assert (only_run(repo) / "transcripts/INC-0001.agent.1.json").exists()
+    found = load_run(only_run(repo))
+    assert found.failed[0].conversation.error.startswith("ValueError at conversation.py:")
+    assert not found.transcripts
+
+
+def test_a_key_in_an_answer_is_taken_out_and_the_answer_kept(repo, run, arms) -> None:
+    def quotes(question, gate, draft) -> Ended:
+        draft.steps.append(Remark(kind="text", text="It says sk-ant-" + "api03-abcdefghij."))
+        return asks_once(question, gate, draft)
+
+    arms[Arm.AGENT] = ArmSetup(quotes, "Diagnose.")
+    assert run(always(), *DRY) == 0
+    [first, _] = load_run(only_run(repo)).transcripts
+    assert first.conversation.steps[0].text == "It says [removed]."
 
 
 # --- Resume
@@ -478,6 +521,25 @@ def test_a_run_goes_on_where_it_stopped(repo, run, capsys) -> None:
     capsys.readouterr()
     assert run(again, *options, "--resume", path.name) == 1
     assert "is complete" in capsys.readouterr().err and len(again.requests) == 3
+
+
+def test_a_run_does_not_go_on_where_its_costs_are_not_known(repo, run, record, capsys) -> None:
+    """On another PC, or after the spending record was lost."""
+    assert run(Model(says(), fails(400)), *DRY) == 1
+    path = only_run(repo)
+    record.unlink()
+    assert run(model := always(), *DRY, "--resume", path.name) == 1
+    assert "has less than the 0.0030 USD" in capsys.readouterr().err
+    assert not model.requests and load_run(path).spending.settled_usd == Decimal("0.003")
+
+
+def test_a_kept_aside_incident_is_never_asked(repo, run, capsys) -> None:
+    aside = min(json.loads((repo / "evals/kept_aside.json").read_text())["hashes"])
+    (repo / "evals/answers" / aside).mkdir()
+    model = always()
+    assert run(model, *DRY) == 1
+    assert f"{aside} is kept aside" in capsys.readouterr().err
+    assert nothing_happened(repo, model)
 
 
 def test_failed_attempts_are_never_written_over(repo, run) -> None:
