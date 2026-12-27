@@ -33,7 +33,7 @@ With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios
 
 - **4 of the 12 kept-aside incidents are hard,** so the published number says something about more than easy logs. Reading the platform's code showed that most of the first 20 failures were easy, so six scenarios were replaced.
 - **The draw is random within rules:** one of each pair of failures and two healthy runs per half, and exactly 4 of the 7 hard failures aside. Each half has its own simulator seed.
-- **Affected tables are the Gold tables that stay old or wrong** because of the failure. For a healthy run there are none.
+- **An affected table is every table that the failure left with missing, wrong or old data,** in any layer, the one at fault included. For a healthy run there are none. Filipe decided this on 2026-12-27, in place of "Gold tables only", and approved [how the list is made](../incident-format.md#affected-tables) with the plan of POA-30. The platform's own bookkeeping tables never count. The report also shows the overlap on the Gold tables alone, beside the main score over all layers, because the Bronze and Silver tables can outnumber the Gold ones.
 - **When a contract type changes and nothing is rebuilt, the object is the Gold mart whose type test fails.** It is the first table where the problem shows.
 - **A rejected drop has the cause of its rejection, also when the landing succeeds.** The new tie-break in `causes.py` says so. Without it, "healthy" could be a right answer to a corrected export that never landed.
 

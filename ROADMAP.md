@@ -37,6 +37,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-22](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/22) | Final run on the kept-aside incidents, README and demo | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-28](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/28) | Evaluation runner and answer instructions | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-29](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/29) | Evaluation report | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-30](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/30) | Affected tables count in every layer | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
 
