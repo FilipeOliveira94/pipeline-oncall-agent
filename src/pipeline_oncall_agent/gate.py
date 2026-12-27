@@ -21,6 +21,7 @@ class Source(StrEnum):
     PLATFORM_DOCS = "the platform's documents"
     BUCKETS = "the platform's buckets"  # <bucket>/<key>
     TABLES = "the platform's tables"  # <schema>.<table>
+    AIRFLOW = "the platform's Airflow"  # the path of a GET request
 
 
 class Refused(Exception):
@@ -52,6 +53,10 @@ FINDING_TABLES = (
 # Lengths have a limit: the error for a name too long for the disk repeats it.
 # An Airflow id as it is in a key: scheduled__2026-12-01T05:00:00+00:00
 _ID = r"[A-Za-z0-9_.:+~-]{1,250}"
+# As a part of an address. "~" is Airflow's word for "all", and dots climb.
+_ONE = rf"(?!(?:~|\.\.?)/){_ID}"
+# The spelling of a UTC time in a key is not settled (ODP-220): only characters of a time.
+_TIME = r"[0-9][0-9TZ:.+_-]{0,39}"
 _ALLOWED = {
     # Only the evidence of the gate's own incident.
     Source.REPO: (
@@ -64,6 +69,13 @@ _ALLOWED = {
         rf"odp-airflow-logs/task-logs/dag_id={_ID}/run_id={_ID}/task_id={_ID}/"
         r"(?:map_index=[0-9]+/)?attempt=[0-9]+\.log"
         rf"|odp-dbt-artifacts/(?:latest|runs/[0-9]{{8}}T[0-9]{{6}}Z__{_ID})/manifest\.json"
+        # Without a file it is the prefix of a listing.
+        rf"|odp-service-logs/telemetry-bronze/(?:{_TIME}/{_TIME}\.log)?"
+    ),
+    # Runs of one DAG or of all, the tasks of a run, and the attempts of a task.
+    Source.AIRFLOW: (
+        rf"api/v2/dags/(?:~|{_ONE})/dagRuns"
+        rf"|api/v2/dags/{_ONE}/dagRuns/{_ONE}/taskInstances(?:/{_ONE}/tries)?"
     ),
     Source.TABLES: "|".join(re.escape(name) for name in RUN_TABLES + FINDING_TABLES),
 }
