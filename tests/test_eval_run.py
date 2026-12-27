@@ -99,9 +99,13 @@ def test_the_command_writes_the_sheet(copy: Path, capsys) -> None:
     assert not (copy / "scores.json").exists()
 
 
-def test_a_stopped_run_can_be_scored(copy: Path) -> None:
-    (copy / FIRST).unlink()
-    assert len(scores(load_run(copy))) == 5
+def test_a_stopped_run_is_scored_and_says_what_it_lacks(copy: Path) -> None:
+    assert load_run(copy).missing == []
+    (copy / "transcripts/INC-0002.agent.2.json").unlink()
+    sheet = json.loads(sheet_text(load_run(copy)))
+    assert (len(sheet["conversations"]), sheet["missing"]) == (5, ["INC-0002.agent.2"])
+    shutil.rmtree(copy / "transcripts")
+    assert len(load_run(copy).missing) == 6
 
 
 # --- Files that do not fit
@@ -128,6 +132,9 @@ def _model(data) -> None:
         ("run.json", lambda d: d.pop("uncommitted_changes"), "uncommitted_changes"),
         (FIRST, _incident("INC-0002"), "is not named after"),
         (FIRST, _model, "another model"),
+        (FIRST, lambda d: d.update(run_id="2026-12-26"), "is of another run"),
+        (FIRST, lambda d: d["conversation"].update(requests=[]), "has no request"),
+        ("run.json", lambda d: d["model"]["price"].update(output="-10"), "above 0"),
     ],
 )
 def test_a_run_whose_files_do_not_fit_is_refused(copy: Path, file, edit, problem) -> None:
@@ -155,8 +162,14 @@ def test_the_rules_baseline_asks_no_model(copy: Path) -> None:
 
 
 def test_a_malformed_file_is_named_without_its_content(copy: Path) -> None:
-    change(copy / FIRST, lambda data: data.update(arm="patrol PAT-000123 of zone 7"))
+    planted = "patrol PAT-000123 of zone 7"
+    change(copy / FIRST, lambda data: data.update(arm=planted))
     with pytest.raises(FormatError, match="INC-0001.agent.1.json: arm: ") as caught:
+        load_run(copy)
+    assert "PAT-000123" not in str(caught.value)
+    # As a name in a dictionary, where the path of the error would repeat it.
+    change(copy / "run.json", lambda info: info["tools_sha256"].update({planted: "x"}))
+    with pytest.raises(FormatError, match="tools_sha256.<unknown name>") as caught:
         load_run(copy)
     assert "PAT-000123" not in str(caught.value)
 

@@ -41,6 +41,8 @@ def score_sheet(run: Run) -> dict[str, Any]:
     everything = [*run.transcripts, *run.failed]
     return {
         "run": run.info.id,
+        # Not empty: the counts below are not of the whole run.
+        "missing": run.missing,
         "conversations": [
             {
                 "incident_id": transcript.incident_id,

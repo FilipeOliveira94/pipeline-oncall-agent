@@ -90,6 +90,8 @@ class RunInfo(Strict):
 
 
 class Transcript(Strict):
+    # So that a file of another run, with another effort or prompt, cannot stand in for this one.
+    run_id: str
     incident_id: IncidentId
     arm: Arm
     repetition: Positive
@@ -107,6 +109,18 @@ class Run:
     incidents: dict[str, SetEntry]
     transcripts: tuple[Transcript, ...]
     failed: tuple[Transcript, ...]
+
+    @property
+    def missing(self) -> list[str]:
+        """The conversations that the run still lacks, by the names of their files."""
+        there, arms = {t.name for t in self.transcripts}, self.info.repetitions.items()
+        wanted = [
+            f"{i}.{arm}.{n}"
+            for i in self.info.incidents
+            for arm, k in arms
+            for n in range(1, k + 1)
+        ]
+        return [name for name in wanted if name not in there]
 
 
 def load_run(path: Path) -> Run:
@@ -140,6 +154,8 @@ def _load(path: Path, folder: str, info: RunInfo) -> tuple[Transcript, ...]:
         named = number.isdecimal() if folder == "failed" else file.name == f"{transcript.name}.json"
         if not named:
             raise FormatError(f"{where}: is not named after what it holds")
+        if transcript.run_id != info.id:
+            raise FormatError(f"{where}: run_id: is of another run")
         if transcript.incident_id not in info.incidents:
             raise FormatError(f"{where}: incident_id: was not asked in this run")
         if transcript.repetition > info.repetitions.get(transcript.arm, 0):
@@ -150,6 +166,8 @@ def _load(path: Path, folder: str, info: RunInfo) -> tuple[Transcript, ...]:
         used = {info.model.name} if info.model and transcript.arm != Arm.RULES_BASELINE else set()
         if not models <= used:
             raise FormatError(f"{where}: another model than the one of this arm answered")
+        if used and not models and folder == "transcripts":
+            raise FormatError(f"{where}: has no request, so its cost is not known")
         found.append(transcript)
     return tuple(found)
 

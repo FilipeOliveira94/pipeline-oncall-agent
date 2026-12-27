@@ -40,6 +40,10 @@ class Price:
     cache_read: Decimal
     output: Decimal
 
+    def __post_init__(self) -> None:
+        if not all(usd.is_finite() and usd > 0 for usd in astuple(self)):
+            raise ValueError("a price is an amount above 0")
+
 
 def _price(input: str, cache_write: str, cache_read: str, output: str) -> Price:
     return Price(Decimal(input), Decimal(cache_write), Decimal(cache_read), Decimal(output))

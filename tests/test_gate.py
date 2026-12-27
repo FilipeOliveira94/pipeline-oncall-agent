@@ -23,6 +23,8 @@ FORBIDDEN = {
         f"evals/answers/{OURS}/expected.json",
         f"evals/answers/{OURS}/supporting.json",
         f"evals/answers/{OTHER}/expected.json",
+        f"evals/answers/{OURS}/changes.json",
+        "evals/runs/2026-12-27/incidents.json",
         f"Evals/Answers/{OURS}/expected.json",
         "evals/produce/faults.py",
         "evals/expected.py",
