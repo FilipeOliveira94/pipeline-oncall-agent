@@ -35,6 +35,44 @@ With the plan of POA-9, of 2026-12-27:
 - **Both backends give the same fields.** A start of a service is only its source, without the line count that a recording has, because counting live would mean reading every file.
 - **The live side is tested against stand-ins** (`tests/platform_standin.py`), filled from the recorded incidents, so both backends have to give the same content. POA-14 has the checks for the real stack.
 
+With the plan of POA-10, of 2026-12-27:
+
+- **A quoted text is taken out unless it is known to be a name,** such as a table, a type, a date or a path. Spark, Trino, dbt and PostgreSQL quote row values, so a list of bad words would keep falling behind. The price is that a harmless quoted word is sometimes lost.
+- **The marker says the kind and stands in place:** `[removed:cpf]`.
+- **An id or a link is checked, never changed,** because a changed one leads nowhere. A record or log whose id holds a value is not shown, and the result says so.
+
+## What the redaction does not catch
+
+**Accepted by Filipe on 2026-12-27 only while all the data is synthetic.** Before a log with real personal data goes through the agent, these limits have to be decided again: the rules in `collectors/redact.py` are not enough on their own.
+
+In each case the model, the trace and the recording get the value as it was, without a marker.
+
+| Not caught | Example |
+| --- | --- |
+| A person's name without quotes, a known label or a row dump | `RuntimeException: <name>`, `operator <name> called` |
+| A name written like an identifier | `'maria_souza'` |
+| A login name after `user`, kept because a refused login needs it. The same for one quoted word after `table`, `column`, `host` and the like | `authentication failed for user "odp"` |
+| A password in other words | `used hunter2 to log in` |
+| One coordinate without a label, or a pair with 1 or 2 decimals | `-23.55, -46.63` |
+| A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
+| An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
+| The rest of a quoted value after a line break in a plain-text log | the second line of a note |
+
+The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
+
+| Not caught | Why |
+| --- | --- |
+| A date on its own, so also a birth date without a label (`born 1987-05-23`) | Most dates in a log are partitions and run dates, which a diagnosis needs |
+| A name in a file name or path (`/data/maria_souza.csv`), or alone in a `message`, `error` or `detail` field (`{"error": "Maria Souza"}`) | A path names the table, and such a field holds the error itself |
+| A quoted value with a word stuck to its front (`got'Maria Souza'`) | It looks like an apostrophe |
+| A landline without its area code (`3234-5678`) or without brackets (`99 3234 5678`, `99-3234-5678`), and a mobile number in an odd grouping (`91234 5678`) | It looks like a range or two counts |
+| A CNPJ of 14 digits without punctuation, unless `cnpj=` or `cnpj:` stands before it | It looks like a date and time |
+| A label in another spelling (`fullName=Maria Souza`, `<full_name>`, `full_name%3D`) | The platform writes its column names as they are |
+| A business key in lower case or without its hyphen (`stf-0000123`, `STF_0000123`) | File names, run ids and Spark's error codes look the same |
+| A coordinate in degrees and minutes | The platform does not write any |
+| A CPF with only spaces and no `cpf` before it (`111 444 777 35`) | It looks like a row of counts |
+| A CPF or mobile number of 11 digits beside a word such as `bytes` or `rows` (`line 11144477735`) | It looks like a count |
+
 ## Reports
 
 None yet.

@@ -46,11 +46,11 @@ _ERROR = re.compile(
 _TIME = r"(?:\d{4}-\d\d-\d\d[T ]\S+\s+)?"
 _FAILURE_START = re.compile(rf"{_TIME}(?:event=step_failed|(?:ERROR )?stage=failed) ")
 # ODP-54. A value that is not a plain word is a JSON string.
-_NEW_FORM = re.compile(
+FAILURE_LINE = re.compile(
     rf"{_TIME}event=step_failed"
     r'(?P<fields>(?: [a-z_]+=(?:"(?:[^"\\]|\\.)*"|[A-Za-z0-9._-]+))+)'
 )
-_FIELD = re.compile(r' ([a-z_]+)=("(?:[^"\\]|\\.)*"|[A-Za-z0-9._-]+)')
+FAILURE_FIELD = re.compile(r' ([a-z_]+)=("(?:[^"\\]|\\.)*"|[A-Za-z0-9._-]+)')
 # Older, and still what a landing writes, also for a corrected file that it turned down
 # while it succeeded. The class of an exception is not one of ODP-54's error types.
 _OLD_FORM = re.compile(rf"{_TIME}(?:ERROR )?stage=failed error_type=(\S+) message=(.*)")
@@ -112,10 +112,10 @@ def failure_fields(text: str) -> Mapping[str, str] | None:
     """The fields of a failure line. None for any other line, and for one it cannot read."""
     if old := _OLD_FORM.fullmatch(text):
         return {"form": "stage=failed", "error_type": old[1], "message": old[2]}
-    new = _NEW_FORM.fullmatch(text)
+    new = FAILURE_LINE.fullmatch(text)
     if new is None:
         return None
-    pairs = _FIELD.findall(new["fields"])
+    pairs = FAILURE_FIELD.findall(new["fields"])
     try:
         fields = {name: json.loads(v) if v.startswith('"') else v for name, v in pairs}
     except ValueError:
