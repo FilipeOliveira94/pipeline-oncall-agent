@@ -132,7 +132,7 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 
 ## Settled and open fields
 
-Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch at `eef9e5e` and the issues of v0.5.0.
+Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch at `eef9e5e` and the issues of v0.5.0. The rows about logs were checked again on 2026-12-27, on `main` at `e8713e2`, with ODP-54 merged.
 
 | Evidence | State | Detail |
 | --- | --- | --- |
@@ -140,10 +140,10 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | `dataset_runs`, `extract_coverage`, `telemetry_landing`, `telemetry_offsets`, `step_runs` without the fields below | Settled | A `step_runs` row does not name its DAG or source |
 | `manifest_nodes` | Settled | `manifest_nodes()` in [`gate.py`](../src/pipeline_oncall_agent/gate.py) takes these fields from the raw manifest and drops the rest |
 | `finding_counts` | Settled | `check` is the finding table's `check_name`, or its `issue_class` where it has none. `table` is its `source_dataset`. Some tables have no date |
-| `run_label` | Settled once ODP-54 merges | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
+| `run_label` | Settled | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
-| The failure line | May change | It is log text here. POA-9 parses it |
-| The stream service's log | May change | ODP-220, not built: one file per hour, by service start |
+| The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |
+| The stream service's log | May change | ODP-220, not built: one file per hour, by service start. Check when it is: how the start and the hour are written in the key, and the time at the start of each line |
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
 | Runbook ids | Open | ODP-217. Its five headings are fixed, and only those are checked |
 

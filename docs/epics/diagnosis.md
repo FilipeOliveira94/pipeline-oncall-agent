@@ -25,6 +25,12 @@ With the plan of POA-7, also of 2026-12-26:
 - **One spending record for all worktrees,** `~/.local/share/pipeline-oncall-agent/spending.jsonl`. In the repo, each worktree would count only its own runs. It is not in git, so a wiped disk loses it; the Console limit of the key's workspace, set in POA-11, is the second stop.
 - **A request with no known outcome counts at the most it could cost.** Anthropic does not bill a request it turns down, but does bill one that the client gave up on. So a stage can stop a little early, and never late.
 
+With the plan of POA-9, of 2026-12-27:
+
+- **One class hands out all evidence,** `Collectors` in `collectors/base.py`. The backends only yield raw records and lines. It cleans, then searches and cuts, so a cut cannot leave half of a value that the redaction (POA-10) would have recognised. The recorder gets its uncut records and lines from it too.
+- **The first error of a log is found by its text.** Airflow marks everything on stderr as an error, and Spark writes its normal output there. The rule can pick a harmless line or miss an odd one, so the end of the log and the failure lines are always beside it.
+- **POA-9 is two PRs:** the interface, the log reader and recordings first; then the gate's new names and the live side, with `boto3` as a new dependency for MinIO.
+
 ## Reports
 
 None yet.
@@ -35,7 +41,7 @@ None yet.
 
 ## Contributing factors
 
-- The platform's log format changes with ODP-54 and its lineage arrives with ODP-57. The runbooks are ODP-217 and the read-only accounts ODP-218.
+- The platform's log format changed with ODP-54 and changes again with ODP-219 and ODP-220. Its lineage arrives with ODP-57. The runbooks are ODP-217 and the read-only accounts ODP-218.
 
 ## Limitations
 
