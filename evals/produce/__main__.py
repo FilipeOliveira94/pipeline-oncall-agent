@@ -1,6 +1,6 @@
-"""Repeats the benchmark's failures on a throwaway stack.
+"""Repeats the benchmark's failures on a throwaway stack of the platform.
 
-``python -m evals.produce ready`` needs no stack.
+``ready`` needs no stack. ``up`` starts one of its own and refuses beside another.
 """
 
 import argparse
@@ -9,6 +9,8 @@ import warnings
 from collections.abc import Sequence
 
 from evals.catalogue import load_entry
+from evals.produce.incident import Incidents, outcome
+from evals.produce.stack import LandingObjects, Stack, StackError
 from evals.settings import follows, settings_of
 from evals.split import KeptAside, Places
 from pipeline_oncall_agent.schema import parse, read_text
@@ -47,12 +49,46 @@ def _hidden_follow(places: Places) -> bool:
             return False
 
 
-def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    places: Places | None = None,
+    stack: Stack | None = None,
+    incidents: Incidents | None = None,
+) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.produce", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ready", help="whether the entries follow the settings contract")
-    parser.parse_args(argv)
-    return 0 if ready(places or Places()) else 1
+    up = commands.add_parser("up", help="start a fresh throwaway stack")
+    up.add_argument("--commit", default="origin/main", help="of the platform")
+    commands.add_parser("down", help="remove the throwaway stack and its data")
+    for action, what in (
+        ("start", "make the failure of an incident"),
+        ("check", "whether the failure is in place"),
+        ("undo", "put back what the start changed"),
+    ):
+        commands.add_parser(action, help=what).add_argument("incident")
+    args = parser.parse_args(argv)
+    places = places or Places()
+    if args.command == "ready":
+        return 0 if ready(places) else 1
+    stack = stack or Stack()
+    incidents = incidents or Incidents(LandingObjects(stack), places)
+    if args.command in ("start", "check", "undo"):
+        ok, line = outcome(incidents, args.command, args.incident)
+        print(line)
+        return 0 if ok else 1
+    try:
+        if args.command == "up":
+            done = f"up, on the platform's commit {stack.up(args.commit)}"
+        else:
+            stack.down()
+            done = "down, and its data is gone"
+        incidents.forget()  # What was saved is of a stack that is gone.
+        print(done)
+    except StackError as error:
+        print(f"failed: {error}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

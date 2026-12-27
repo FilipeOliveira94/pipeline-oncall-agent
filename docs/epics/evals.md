@@ -48,6 +48,8 @@ With the plan of POA-5, also approved by Filipe on 2026-12-26:
 With the plan of POA-13, approved by Filipe on 2026-12-27:
 
 - **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure), POA-36). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
+- **The fault injection is three PRs:** files and delivery (POA-13), the batch steps (POA-33) and the stream (POA-34). The scripts refuse every kept-aside id until all 20 failures exist. With only some of them, a refusal of one id and not of another would say which kind it is.
+- **The scripts bring their own stack,** `odp-lab`, unpacked from a commit of the platform into a folder outside both repos. The name is fixed in the code and neutral, because container names reach Java's error texts.
 
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 
