@@ -67,6 +67,14 @@ With the plan of POA-28, approved by Filipe on 2026-12-27:
 - **A development run needs a recording for every entry** and leaves the pilots out, so a run on a part cannot pass for one on the whole set.
 - **The `final` stage is refused until POA-22.** A run holds the right answers, so that issue first decides where the final one is made.
 
+With the plan of POA-29, approved by Filipe on 2026-12-27:
+
+- **Only counts of incidents get a 95% range.** The facts, ids and tables of one incident are not independent, so a range on their counts would promise too much.
+- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 12 incidents this needs at least 6 to 0.
+- **A request with no known cost does not stop a report.** After a timeout nobody knows what was billed. The report lists such a request with the most it can have cost. The known cost has to match the spending record exactly.
+- **The report prints no text of a model.** It shows the names of causes, objects and tables, and evidence ids, each only when it is on a list from the recorded evidence, and it links the transcript. A value quoted from a log cannot reach the published page through it.
+- **The reason for a changed answer is read from the repo, not from the run.** A forgotten one can still be written after a run that cost money.
+
 ## Making a run
 
 ```sh
@@ -76,14 +84,6 @@ uv run python -m evals.run run --stage dry --model <model> --effort <effort>
 It asks each recorded incident in each arm of [`arms.py`](../../evals/arms.py) and writes `evals/runs/<id>/`. There is no arm yet: POA-11 adds the first. It needs committed code and, when an arm asks a model, a key in `PIPELINE_ONCALL_API_KEY`. `--arm agent=3` asks three times, and `--incident <id>` picks incidents.
 
 A run that stopped goes on with the same command and `--resume <id>`. What had ended by itself is not asked again. An attempt that a person, a failure or the spending limit stopped is in `failed/` with its cost. After `kill -9` or a power cut there is no such file, and the cost shows only in the total in `spending.json`, once the run is resumed. A resume needs the spending record of the PC that made the run.
-
-With the plan of POA-29, approved by Filipe on 2026-12-27:
-
-- **Only counts of incidents get a 95% range.** The facts, ids and tables of one incident are not independent, so a range on their counts would promise too much.
-- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 12 incidents this needs at least 6 to 0.
-- **A request with no known cost does not stop a report.** After a timeout nobody knows what was billed. The report lists such a request with the most it can have cost. The known cost has to match the spending record exactly.
-- **The report prints no text of a model.** It shows the names of causes, objects and tables, and evidence ids, each only when it is on a list from the recorded evidence, and it links the transcript. A value quoted from a log cannot reach the published page through it.
-- **The reason for a changed answer is read from the repo, not from the run.** A forgotten one can still be written after a run that cost money.
 
 ## Scoring a run
 
