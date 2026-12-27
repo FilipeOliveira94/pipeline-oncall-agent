@@ -221,9 +221,12 @@ def _check_unchanged(earlier: Run, info: RunInfo, repo: Path) -> None:
     # A complete run whose total does not cover it goes on, to write the total again.
     if not earlier.missing and earlier.spending.settled_usd >= conversations:
         raise RunError(f"{info.id} is complete")
-    known = max(earlier.spending.settled_usd, conversations)
-    if spending_of_run(info.id).settled < known:
-        raise RunError(f"the spending record here has less than the {known:.4f} USD of {info.id}")
+    here, kept = spending_of_run(info.id), earlier.spending
+    if (
+        here.settled < max(kept.settled_usd, conversations)
+        or here.unsettled_requests < kept.unsettled_requests
+    ):
+        raise RunError(f"the spending record here does not have all that {info.id} has spent")
     now, before = (
         i.model_dump(exclude={"id", "started_at", "commit"}) for i in (info, earlier.info)
     )

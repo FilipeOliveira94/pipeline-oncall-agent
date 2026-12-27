@@ -523,14 +523,18 @@ def test_a_run_goes_on_where_it_stopped(repo, run, capsys) -> None:
     assert "is complete" in capsys.readouterr().err and len(again.requests) == 3
 
 
-def test_a_run_does_not_go_on_where_its_costs_are_not_known(repo, run, record, capsys) -> None:
+@pytest.mark.parametrize("answers", [(says(), fails(400)), (ctrl_c,)], ids=["paid", "unsettled"])
+def test_a_run_does_not_go_on_where_its_costs_are_not_known(
+    repo, run, record, capsys, answers
+) -> None:
     """On another PC, or after the spending record was lost."""
-    assert run(Model(says(), fails(400)), *DRY) == 1
+    assert run(Model(*answers), *DRY) == 1
     path = only_run(repo)
+    before = load_run(path).spending
     record.unlink()
     assert run(model := always(), *DRY, "--resume", path.name) == 1
-    assert "has less than the 0.0030 USD" in capsys.readouterr().err
-    assert not model.requests and load_run(path).spending.settled_usd == Decimal("0.003")
+    assert "does not have all that" in capsys.readouterr().err
+    assert not model.requests and load_run(path).spending == before
 
 
 def test_a_kept_aside_incident_is_never_asked(repo, run, capsys) -> None:
