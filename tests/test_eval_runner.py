@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from eval_repo import HEALTHY, IDS, build_repo, change
 from model_standin import KEY, SONNET, Model, fails, says
 from pydantic import BaseModel
 
@@ -535,6 +536,34 @@ def test_a_run_does_not_go_on_where_its_costs_are_not_known(
     assert run(model := always(), *DRY, "--resume", path.name) == 1
     assert "does not have all that" in capsys.readouterr().err
     assert not model.requests and load_run(path).spending == before
+
+
+def test_a_report_of_one_run_does_not_stop_another(repo, run) -> None:
+    """The reports are of runs that the runner made, not of files built by a test."""
+    build_repo(repo)
+    for i in IDS:
+        about = repo / "evals/answers" / i / "about.json"
+        origin = "normal" if i in HEALTHY else "injected"
+        change(about, lambda data, origin=origin: data.update(origin=origin))
+        like = "INC-488e" if i in HEALTHY else "INC-e35b"
+        write_entry(repo, like, i, question=json.loads(about.read_text())["question"])
+    commit(repo)
+    options = ("--stage", "development", *DRY[2:])
+    assert run(Model(says(), fails(400)), *options) == 1
+    stopped = only_run(repo)
+    assert run(always(), *options) == 0
+    [other] = set((repo / RUNS).iterdir()) - {stopped}
+
+    assert main(["report", str(other)]) == 0
+    report = repo / "evals/reports" / f"{other.name}.md"
+    assert "| Total | 12 | 12,000 | 1,200 | 0 | 0 | 0.0360 |" in report.read_text()
+    # Not committed yet: it goes on, and stops at the next failure. Then committed.
+    assert run(Model(says(), fails(400)), *options, "--resume", stopped.name) == 1
+    assert len(load_run(stopped).transcripts) == 2
+    commit(repo)
+    assert run(always(), *options, "--resume", stopped.name) == 0
+    assert main(["report", str(stopped)]) == 0
+    assert "| Failed attempts | 2 |" in report.with_stem(stopped.name).read_text()
 
 
 def test_a_kept_aside_incident_is_never_asked(repo, run, capsys) -> None:
