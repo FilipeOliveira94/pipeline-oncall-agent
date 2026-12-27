@@ -38,6 +38,8 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-28](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/28) | Evaluation runner and answer instructions | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-29](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/29) | Evaluation report | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-30](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/30) | Affected tables count in every layer | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
+| [POA-33](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/33) | Fault injection in the batch steps | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-34](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/34) | Fault injection in the stream | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-36](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/36) | Settings contract of the 20 failures | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
