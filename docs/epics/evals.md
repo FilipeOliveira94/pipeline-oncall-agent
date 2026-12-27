@@ -28,6 +28,7 @@ With the plan of POA-4, also approved by Filipe on 2026-12-26 ([incident format]
 - **The object at fault is what has to be fixed:** the table for data problems (for an open check, the table whose check is open), the service for outages, refused logins and the stream, the task for a late drop and for a lack of memory or disk. A failed task is easy to read from the log, so accepting it for a data problem would raise the score.
 - **One fact may have several accepted evidence ids,** such as the failure line in the log and its `step_runs` row. Recall counts facts and precision counts ids. This gives more generous numbers than a flat list, and the report says so.
 - **The causes have tie-breaks,** because two can fit. They are in `causes.py` and go into the agent's prompt with the list.
+- **The agent may guess when a line of the evidence points at a cause,** and then says `low` confidence. It answers `unknown` only when no line points at a cause, or when two causes fit equally well. Filipe decided this on 2026-12-27 (POA-39). Everything that is scored is asked for in [one text](../../src/pipeline_oncall_agent/diagnosis/instructions.py), and a test fails for a measure without its sentence.
 
 With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios](../incident-format.md#the-catalogue)):
 

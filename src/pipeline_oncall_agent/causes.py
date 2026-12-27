@@ -27,7 +27,8 @@ class Cause(StrEnum):
     HEALTHY = "healthy"
 
 
-# An answer, not a cause: the evidence does not settle it.
+# An answer, not a cause: no line of the evidence points at a cause, or two causes fit equally well.
+# When a line points at one and does not settle it, the answer is that cause with low confidence.
 UNKNOWN = "unknown"
 
 
