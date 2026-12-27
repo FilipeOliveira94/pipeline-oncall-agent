@@ -398,6 +398,7 @@ def test_a_statement_in_an_error_is_not_shown(root: Path, statement: str) -> Non
         "cannot create the coverage ledger database",
         "no table was created from the selected drops",
         "the update of the registry failed: set ODP_X",
+        "cannot select run-id 5 from the list: no data",
         "Bronze rows differ from the manifest count, with 3 rows as a rest",
     ],
 )

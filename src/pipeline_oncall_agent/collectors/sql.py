@@ -4,7 +4,7 @@ import re
 
 _TABLE = r'[\w."]+'
 # Words of a sentence, such as "cannot select a run from the list", stay when no table is named.
-_COLUMN = rf"(?:distinct\b|case\b|\*|'|\(|{_TABLE}\s*(?:[,(|+*/%:-]|\bas\b|(?=\bfrom\b)))"
+_COLUMN = rf"(?:distinct\b|case\b|\*|'|\(|{_TABLE}\s*(?:[,(|+*/%]|::|-\s|\bas\b|(?=\bfrom\b)))"
 _STATEMENT = re.compile(
     rf"\bselect\s+(?:{_COLUMN}.{{0,5000}}?\bfrom\b|.{{1,5000}}?\bfrom\s+\"?\w+\"?\.\"?\w)"
     rf"|\bwith\s+{_TABLE}\s+(?:\([^)]*\)\s*)?as\s*\("
