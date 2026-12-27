@@ -80,7 +80,7 @@ The review of the finished code found these as well. They are not in the list th
 Approved by Filipe on 2026-12-27. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
 
 - **A form that is not here** is not an accepted limit. It goes to [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48), which has to be closed or decided by Filipe before the agent first reads live logs.
-- **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`.
+- **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`, and one such as `a, "b` leaves `, "b`.
 - `business_key`, `PASS=318`, `session.timeout.ms` and the like are no secrets and stay. The last part of a name decides.
 
 The letter says where the form comes from. **S:** the tool's source or manual, read on 2026-12-27: S1 Spark 3.5.1, S2 Trino, S3 Kafka 3.9.0, S4 MinIO, S5 Airflow 3.4.0, S6 PostgreSQL 16. **P:** the platform's own settings and code, in the usual `name=value` form. **G:** a general form of the tool or a client library, not seen in a source or a real log.

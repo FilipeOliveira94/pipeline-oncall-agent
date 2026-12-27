@@ -65,14 +65,29 @@ _LABEL = (
     r"(?:[_-]?id)?))"
 )
 _LABEL_IS = (
-    r"(?:\\{0,3}[\"'`]?\s{0,40}(?:=>|->|→|:=|==?|:|>(?=[^<]))\s{0,40}"
-    r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[bB]?[\"'])|\s{1,9}(?=[\"'])|\s{2,40}(?=\S)"
-    r"|</\w+>\s*<value>)"
+    r"(?:\\{0,3}[\"'`]?\s{0,40}(?:=>|->|→|:=|==?|:|(?P<tag>>(?=[^<])))\s{0,40}"
+    r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[bB]?[\"'])|\s{1,9}(?=[\"'])|(?P<wide>\s{2,40}(?=\S))"
+    r"|(?P<xml></\w+>\s*<value>))"
 )
-# To the next field or to the end of the line, because a password can have any character.
-_FIELD = (
-    rf"(?:{_QUOTED}|(?:(?![\s&;,]{{1,9}}[\w.-]{{1,60}}(?:=| ->)|,\s{{0,9}}\\{{0,3}}[\"']|</)"
-    r"[^\n])+)"
+
+
+# In `'a'b` the quotes belong to the value.
+_WHOLE = rf"{_QUOTED}(?=[\s,;&)}}\]<\\\"'`]|\Z)"
+
+
+def _until(end: str) -> str:
+    """A quoted value, or all up to ``end``, because a password can have any character."""
+    return rf"(?:{_WHOLE}|(?:(?!{end}|,\s{{0,9}}\\{{0,3}}[\"'])[^\n])+)"
+
+
+_NEXT = r"[;,]?\s{1,9}[\w.-]{1,60}(?:=| ->)"  # The next `name=` or `name ->`.
+# In a table of settings no `name=` follows, so there `Zm9v==` belongs to the value.
+_FIELD = _until(rf"(?(wide)(?!)|{_NEXT})|(?(query)&|(?!))|(?(tag)</|(?!))|(?(xml)</|(?!))")
+_SERVER = r"@[\w.-]{1,99}(?::\d|/)"
+# `trino:8080/x?u=a@b` is a server and its port, not a login.
+_PORT = rf"\d{{2,5}}(?:/(?![^\s?]{{0,300}}{_SERVER})|\?(?=[\w.-]{{1,60}}=))"
+_URL_PASSWORD = (
+    rf"(?!{_PORT})(?:[^\s'\"]|['\"](?:(?![,:;}}\])\s]|\Z)|(?=[^\s'\"]{{0,300}}{_SERVER}))){{1,300}}"
 )
 
 
@@ -99,8 +114,9 @@ _RULES = (
     _rule("value", r"(?P<before>\bthe value )(?!\[removed|of ).{1,2000}?(?= of the type )", _I),
     _rule(
         "secret",
-        r"(?P<before>\b[a-z][a-z0-9+.-]{1,20}://)(?:[^\s/'\"]{1,300}"
-        r"|[^\s/'\":@]{1,99}:[^\s'\"@]{1,300})(?=@)(?!@sha256:)",
+        r"(?P<before>\b[a-z][a-z0-9+.-]{1,20}://)"
+        rf"(?:[^\s/'\":?]{{0,99}}:{_URL_PASSWORD}"
+        r"|[^\s/'\":?]{1,300})(?=@)(?!@sha256:)",
     ),
     _rule(
         "secret",
@@ -125,12 +141,16 @@ _RULES = (
     _rule(
         "secret",
         r"(?P<before>\bBearer )(?!\[removed|realm="
-        rf"|(?:token|scheme|auth\w*)(?![\w.~+/-]*[\w~+/=-])){_FIELD}",
+        rf"|(?:token|scheme|auth\w*)(?![\w.~+/-]*[\w~+/=-])){_until(_NEXT)}",
     ),
-    _rule("secret", rf"(?P<before>{_LABEL}{_LABEL_IS})(?!\[removed){_FIELD}", _I),
     _rule(
         "secret",
-        rf"(?P<before>(?<!\S)--?(?:[\w.-]{{1,60}}[-.])?{_LABEL}\s+)(?![-\[]){_WORD}",
+        rf"(?P<before>(?P<query>[?&][\w.-]{{0,60}})?{_LABEL}{_LABEL_IS})(?!\[removed){_FIELD}",
+        _I,
+    ),
+    _rule(
+        "secret",
+        rf"(?P<before>(?<!\S)--?(?:[\w.-]{{1,60}}[-.])?{_LABEL}\s+)(?![-\[])(?:{_WHOLE}|\S+)",
         _I,
     ),
     _rule(

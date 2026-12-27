@@ -130,8 +130,9 @@ def test_the_marker_says_what_was_there(text: str, clean: str) -> None:
 DOCUMENT = Path(__file__).parents[1] / "docs/epics/diagnosis.md"
 LISTED = re.findall(r"^(\d\d) (?:P |G |S\d) (.+)$", DOCUMENT.read_text(encoding="utf-8"), re.M)
 SECRETS = [
-    "mypasswd", "my_passwd_1", "to/passwd9==", "Zq!passwd,a;passwd", "passwd7L", "aB9passwd",
-    "passwd passwd",
+    "myhunter", "my_hunter_1", "to/hunter9==", "Zq!hunter,a;hunter", "hunter7L", "aB9hunter",
+    "hunter hunter", "padhunter==", "P@hunter", "7/hunter", "a@b/hunter", "x;y=hunter",
+    "12/a@hunter",
 ]  # fmt: skip
 
 
@@ -141,16 +142,19 @@ def test_the_list_of_secret_forms_is_whole() -> None:
 
 @pytest.mark.parametrize("line", [line for _, line in LISTED])
 def test_a_secret_in_a_listed_form_is_taken_out(line: str) -> None:
-    secrets = SECRETS + (['passwd, "passwd', "passwd x=passwd"] if "'X'" in line else [])
+    secrets = SECRETS + (['hunter, "hunter', "hunter x=hunter"] if "'X'" in line else [])
+    # A quote in the value, unless the line has quotes of that kind around it.
+    secrets += [v for q in "'\"" if q not in line for v in (f"it{q}hunter", f"{q}it{q}hunter")]
+    secrets += [] if "&" in line else ["x&y=hunter"]
     if ":X@" in line:  # A URL cannot have a blank in it.
-        secrets.remove("passwd passwd")
+        secrets.remove("hunter hunter")
     for secret in secrets:
         plain = re.sub(r"(?<![\w-])X(?![\w-])", lambda _: secret, line)  # noqa: B023
         assert plain != line
         failure = f"event=step_failed error_type=x message={json.dumps(plain)}"
         for text in (plain, failure, json.dumps({"event": plain, "level": "info"})):
             clean = redact(text)
-            assert "[removed:" in clean and "passwd" not in clean
+            assert "[removed:" in clean and "hunter" not in clean and clean != "[removed:value]"
             assert redact(clean) == clean
 
 
@@ -201,6 +205,7 @@ logs/dag_id=transform_lakehouse/run_id=scheduled__2026-12-20T03:00:00+00:00/task
 airflow_tasks:transform_lakehouse/asset_triggered__2026-12-20T05:20:00+00:00/dbt_build/2
 http://localhost:8080/dags/transform_lakehouse/runs/manual__2026-12-21T10%3A00%3A00%2B00%3A00/tasks/dbt_build?try_number=2
 incidents/INC-4321/evidence/logs/dbt_build-1.log:2
+s3a://odp-raw:9000/x/dt=2026-12-19/y@v1, GET http://trino:8080/v1/statement?x=1&u=a@b failed
 POSTGRES_PASSWORD is required, missing password.db under ODP_TRINO_SECRETS_DIR; run make trino-auth
 12 of 318 PASS not_null_staff_staff_id ... [PASS in 1.20s] passed=3 failed=0 bypass=1 compass: north
 business_key=zone, primary_key: zone_id, unique_key=staff_id, partition key = dt, sort_key -> dt
@@ -283,7 +288,7 @@ HOSTILE = [
     "a://", "token%20", "secret_", "‘a", "-> ", "a/", "mysql -p ", f"{KEY * 6} {'eyJ-' * 30_000}",
     "cpf: optional ", "event=step_failed ", "password a=", "(a.token,", "token  ", "secret>",
     "a.b.c-", "--x-token ", "Bearer ", "Bearer auth", "auth=(", "BasicAuth('", "password for ",
-    "cookie", "&a.b",
+    "cookie", "&a.b", "://a:12/", "a://b:'", "a://1:99/@", "password='a'", "&a=",
 ]  # fmt: skip
 
 
