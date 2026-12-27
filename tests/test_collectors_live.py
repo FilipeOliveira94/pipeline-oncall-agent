@@ -136,8 +136,9 @@ def test_a_start_in_another_spelling_and_an_odd_object(platform: Platform) -> No
     result = Collectors(platform.live(gate())).service_logs("telemetry-bronze")
     starts = [item.fields["started_at"] for item in result.items]
     assert starts == ["2026-12-19T08:00:00Z", "2026-12-18T08:00:00Z"]
-    assert result.left_out == ("2 other objects are not shown",)
+    assert result.left_out == ("2 other objects of the service are not shown",)
     assert sum(request.startswith("GET buckets") for request in platform.requests) == 2
+    assert Collectors(platform.live(gate())).read_log(STREAM).left_out == result.left_out
 
 
 def test_runs_are_read_page_by_page_and_only_as_many_as_needed(platform: Platform) -> None:
@@ -285,9 +286,8 @@ def test_every_request_was_allowed_by_the_gate_first(platform: Platform) -> None
 
     content(Collectors(platform.live(gate(kind=Watched))))
     sent = [request.split(" ", 1)[1] for request in platform.requests]
-    assert len(sent) > 10
     assert sent.pop(0) == "airflow:auth/token"
-    assert set(sent) <= set(asked)
+    assert set(sent) == set(asked)
 
 
 @pytest.mark.parametrize(

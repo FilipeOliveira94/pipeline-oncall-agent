@@ -70,7 +70,7 @@ class Live:
                 return Found(missing="MinIO has no such log. Airflow stores it when the task ends")
             log = f"{source.dag_id}/{source.run_id}/{source.task_id}/{source.try_number}"
             return Found(_numbered(log, name, lines))
-        starts, _ = self._starts(source.service)
+        starts, notes = self._starts(source.service)
         files = [
             name
             for (started, _), names in sorted(starts.items())
@@ -78,13 +78,12 @@ class Live:
             for name in names
         ]
         if not files:
-            return Found(missing="MinIO has no log of this start")
-        return Found(self._joined(files))
+            return Found(notes=notes, missing="MinIO has no log of this start")
+        return Found(self._joined(files), notes=notes)
 
     def _joined(self, files: list[str]) -> Iterator[RawLine]:
         for name in files:
-            lines = self._buckets.lines(name)
-            if lines is None:
+            if (lines := self._buckets.lines(name)) is None:
                 raise SourceError("MinIO: a part of the log went away while it was read")
             log = name.removeprefix(f"{SERVICE_LOGS}/").removesuffix(".log")
             yield from _numbered(log, name, lines)
@@ -102,7 +101,8 @@ class Live:
                 others += 1
             else:
                 starts.setdefault((started, parts[2]), []).append(name)
-        return starts, (f"{others:,} other objects are not shown",) if others else ()
+        note = f"{others:,} other objects of the service are not shown"
+        return starts, (note,) if others else ()
 
     def _has_log(self, task: AirflowTask) -> bool:
         source = TaskSource(
