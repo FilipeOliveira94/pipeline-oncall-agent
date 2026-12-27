@@ -5,12 +5,13 @@
 
 import argparse
 import sys
+import warnings
 from collections.abc import Sequence
 
 from evals.catalogue import load_entry
 from evals.settings import follows, settings_of
 from evals.split import KeptAside, Places
-from pipeline_oncall_agent.schema import FormatError, parse, read_text
+from pipeline_oncall_agent.schema import parse, read_text
 
 
 def ready(places: Places) -> bool:
@@ -24,7 +25,7 @@ def ready(places: Places) -> bool:
         try:
             settings_of(load_entry(path))
             print(f"{path.stem}: settings ok")
-        except FormatError as error:
+        except ValueError as error:  # A FormatError, or a file with the wrong name.
             all_ok = False
             print(f"failed: {error}")
     hidden_ok = _hidden_follow(places)
@@ -33,14 +34,17 @@ def ready(places: Places) -> bool:
 
 
 def _hidden_follow(places: Places) -> bool:
-    try:
-        text = read_text(places.kept_aside, "kept_aside.json")
-        committed = parse(KeptAside, text, "kept_aside.json").hashes
-        entries = [load_entry(path) for path in sorted(places.hidden.iterdir())]
-        # A list, not a generator: a wrong first entry must not take less time.
-        return {e.incident_id for e in entries} == set(committed) and all([*map(follows, entries)])
-    except Exception:  # Whatever it is, it could say what an entry has.
-        return False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # A warning about a pattern would tell of it.
+        try:
+            text = read_text(places.kept_aside, "kept_aside.json")
+            committed = parse(KeptAside, text, "kept_aside.json").hashes
+            entries = [load_entry(path) for path in sorted(places.hidden.iterdir())]
+            # A list, not a generator: a wrong first entry must not take less time.
+            all_follow = all([*map(follows, entries)])
+            return all_follow and {entry.incident_id for entry in entries} == set(committed)
+        except Exception:  # Whatever it is, it could say what an entry has.
+            return False
 
 
 def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int:

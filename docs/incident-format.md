@@ -125,7 +125,7 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 
 ### The settings of each failure
 
-What `settings.parameters` holds. The contract is code, in [`settings.py`](../evals/settings.py), and covers all 20 failures in the same way. It was written from the public entries, the list above and the platform's code, so it says nothing about the kept-aside half. An entry has every setting of its scenario and no other, and an `export_date`.
+What `settings.parameters` holds. The contract is code, in [`settings.py`](../evals/settings.py), and covers all 20 failures in the same way. It was written from the public entries, the list above and the platform's code, so it says nothing about the kept-aside half. The entry of a failure has every setting of its scenario and no other, and an `export_date`. Healthy runs are not in the contract, because nothing is done to them.
 
 | Scenario | Settings |
 | --- | --- |
@@ -154,17 +154,19 @@ What `settings.parameters` holds. The contract is code, in [`settings.py`](../ev
 | `records_missing`, `rows_removed`, `rows_repeated` | A number, at least 1. `records_missing` is how many fewer records the file has than the manifest declares |
 | `hours_past_the_deadline`, `hours_down`, `stopped_hours`, `retention_hours` | Whole hours, 1 to 336. `hours_down` is how long the service at fault stays down or refused. `retention_hours` is how long Kafka keeps events, and less than `stopped_hours` |
 | `heap_mb` | The memory that the stream's Java process gets, 64 to 2048 |
-| `new_type` | A type as the contracts write it: `string`, `integer`, `decimal(12,2)` |
+| `new_type` | A type of the platform's contracts: `string`, `integer`. For a decimal, with precision and scale: `decimal(12,2)` |
 | `schema`, `model` | A Gold schema and a dbt model in it |
 | `change` | `<old text> => <new text>`, with one ` => `. The old text is in the model's SQL exactly once |
 | `good_builds_before` | How many good Gold builds come before the change, at least 1 |
 | `task`, `rotated_after_task` | `<dag_id>.<task_id>` |
 | `full` | `work volume` |
 | `layer` | `bronze` in scenario 17, `silver` in 18 |
-| `other_source`, `other_mart` | Another source, and a mart of it (`<schema>.<table>`), that the open check holds back too |
+| `other_source`, `other_mart` | Another source, and a mart of it (`<schema>.<table>`), that the open check holds back too. Both or neither |
 | `signal` | `SIGTERM` or `SIGKILL` |
 
-A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected". `uv run python -m evals.produce ready` checks all of this without a stack. It answers for each public id, and once for the whole kept-aside half.
+A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
+
+`uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
 ### The kept-aside half
 

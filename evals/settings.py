@@ -18,9 +18,12 @@ from pipeline_oncall_agent.schema import FormatError, Strict, TableName, parse
 LOOKBACK_DAYS = 7  # The landing looks for corrections of this many earlier days.
 
 # Settings end up in file headers, tables and logs, which the agent reads.
+# The platform's own planted_on, planted_month, lots_planted and seedlings_planted are
+# about trees.
 TELLING = re.compile(
-    r"(?<!de)fault|inject|drill|planted|scenario|sabotag|chaos|benchmark|kept.?aside|held.?out"
-    r"|\b(inc|poa|odp)-?[0-9]",
+    r"(?<!de)fault|inject|drill|(?<!lots_)(?<!seedlings_)planted(?!_on|_month)|scenario|defect"
+    r"|simulat|sabotag|chaos|benchmark|kept.?aside|held.?out"
+    r"|(?<![a-z])(inc[-_]?[0-9a-f]{4}|(poa|odp)[-_]?[0-9])",
     re.IGNORECASE,
 )
 
@@ -110,9 +113,15 @@ class ModelChange(Strict):
 
 class OpenCheck(Strict):
     table: Word
-    # Another source and a mart of it that the open check holds back too.
+    # Another source and a mart of it that the open check holds back too: both or neither.
     other_source: Word | None = None
     other_mart: TableName | None = None
+
+    @model_validator(mode="after")
+    def _names_both(self) -> "OpenCheck":
+        if (self.other_source is None) != (self.other_mart is None):
+            raise ValueError("other_source and other_mart: only one of them is there")
+        return self
 
 
 class BronzeCheck(OpenCheck):

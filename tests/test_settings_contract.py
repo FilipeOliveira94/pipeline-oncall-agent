@@ -1,6 +1,7 @@
 """The settings contract, and what ``ready`` says about each half."""
 
 import json
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -122,6 +123,8 @@ def test_a_missing_an_unknown_and_a_mistyped_setting_are_refused(number: int) ->
         (15, {"change": f"{MARKER} in place of a left join"}, "change"),
         (16, {"change": f"{MARKER} => {MARKER}"}, "change"),
         (16, {"change": "a => b => c"}, "change"),
+        (17, {"other_source": "a_source"}, "other_mart"),
+        (18, {"other_mart": "a_schema.a_mart"}, "other_source"),
         (20, {"retention_hours": 6}, "stopped_hours"),
     ],
 )
@@ -136,9 +139,24 @@ def test_an_error_names_the_setting_and_not_its_value(
     assert MARKER not in message
 
 
-def test_a_default_is_not_a_telling_word() -> None:
-    assert follows(entry(5, {**SOUND[5], "extra_column": "default_flag"}))
-    assert follows(entry(1, {"table": "planting_lots"}))
+@pytest.mark.parametrize(
+    "name", ["planted_on", "planted_month", "lots_planted", "seedlings_planted", "default_flag"]
+)
+def test_a_name_of_the_platform_is_not_a_telling_word(name: str) -> None:
+    assert follows(entry(5, {**SOUND[5], "extra_column": name}))
+
+
+@pytest.mark.parametrize(
+    "word", ["planted", "planted_row", "defect_flag", "inc_c7aa", "x_poa36", "odp_217", "a_fault"]
+)
+def test_a_telling_word_is_refused(word: str) -> None:
+    assert not follows(entry(5, {**SOUND[5], "extra_column": word}))
+    assert not follows(entry(16, {**SOUND[16], "change": f"a => a -- {word.upper()}"}))
+
+
+def test_both_names_of_another_source_are_accepted() -> None:
+    other = {"other_source": "a_source", "other_mart": "a_schema.a_mart"}
+    assert follows(entry(17, {**SOUND[17], **other}))
 
 
 def test_ready_answers_per_public_id_and_once_for_the_kept_aside_half(
@@ -169,8 +187,13 @@ def test_ready_says_the_same_no_whatever_is_wrong_in_the_kept_aside_half(
         code, half, public = ready(places, capfd)
         assert (code, half) == (1, "the kept-aside half follows the settings contract: no")
         assert len(public) == 12
-    first.write_text(sound)
-    assert ready(places, capfd)[0] == 0
+    # Python warns about this pattern, and the warning would show where it is odd.
+    first.write_text(sound.replace('"pattern":"c"', '"pattern":"abc[[a]"'))
+    assert first.read_text() != sound
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        assert ready(places, capfd)[0] == 0
+    assert not seen
     for path in places.hidden.iterdir():
         path.unlink()
     places.hidden.rmdir()
