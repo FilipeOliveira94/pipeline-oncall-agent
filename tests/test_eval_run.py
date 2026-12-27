@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from evals.incident_set import IncidentSet, build_entry, set_hash
+from evals.incident_set import IncidentSet, build_entry, build_set, set_hash
 from evals.record import load_run, write_text
 from evals.results import cost, scores, sheet_text
 from evals.run import main
-from pipeline_oncall_agent.conversation import Conversation
+from pipeline_oncall_agent.conversation import Conversation, Draft, Form, Request
 from pipeline_oncall_agent.evidence import load_evidence
+from pipeline_oncall_agent.model.prices import Usage
 from pipeline_oncall_agent.schema import FormatError, parse
 
 ROOT = Path(__file__).parents[1]
@@ -135,6 +136,9 @@ def _model(data) -> None:
         (FIRST, lambda d: d.update(run_id="2026-12-26"), "is of another run"),
         (FIRST, lambda d: d["conversation"].update(requests=[]), "has no request"),
         ("run.json", lambda d: d["model"]["price"].update(output="-10"), "above 0"),
+        ("spending.json", lambda d: d.update(run_id="2026-12-26"), "is of another run"),
+        ("spending.json", lambda d: d.update(settled_usd="-1"), "settled_usd"),
+        ("spending.json", lambda d: d.pop("unsettled_requests"), "unsettled_requests"),
     ],
 )
 def test_a_run_whose_files_do_not_fit_is_refused(copy: Path, file, edit, problem) -> None:
@@ -180,7 +184,37 @@ def test_a_key_is_never_written(tmp_path) -> None:
     assert not (tmp_path / "scores.json").exists()
 
 
+def test_a_file_cut_short_by_a_kill_is_not_part_of_the_run(copy: Path) -> None:
+    (copy / f"{FIRST}.part").write_text('{"run_id": "eval')
+    assert len(load_run(copy).transcripts) == 6
+    write_text(copy / FIRST, (copy / FIRST).read_text())
+    assert not (copy / f"{FIRST}.part").exists()
+
+
 # --- How a conversation may end
+
+
+@pytest.mark.parametrize(
+    ("refused", "ended", "kept"),
+    [
+        ([], "error", 0),
+        (["form", "invented_id"], "error", 2),
+        (["invented_id"] * 3, "invented evidence ids", 3),
+        ([None], "answered", 1),
+        # An arm that goes on after an accepted form has a bug. Its requests did cost money.
+        ([None, "form"], "error", 0),
+    ],
+)
+def test_a_stop_keeps_what_a_conversation_already_was(refused, ended, kept) -> None:
+    draft, accepted = Draft(), _conversation()["steps"][-1]["input"]
+    draft.requests.append(Request(model="m", stop_reason=None, usage=Usage(1, 1, 0, 0)))
+    draft.steps += [
+        Form(kind="form", input=accepted, refused=why, problem="x" if why else None)
+        for why in refused
+    ]
+    found = draft.stopped("stopped by hand")
+    assert (found.ended, len(found.steps), len(found.requests)) == (ended, kept, 1)
+    assert found.error == ("stopped by hand" if ended == "error" else None)
 
 
 def _conversation() -> dict:
@@ -238,6 +272,29 @@ def entry(answers: Path = FIXTURES / "answers"):
 
 def test_the_copy_in_the_run_is_what_the_loader_builds() -> None:
     assert load_run(HAND_WRITTEN).incidents["INC-0001"] == entry()
+
+
+def test_the_set_of_the_repo_is_the_one_in_the_run() -> None:
+    folders = (FIXTURES / "incidents", FIXTURES / "answers")
+    text = (HAND_WRITTEN / "incidents.json").read_text()
+    assert build_set(["INC-0002", "INC-0001", "INC-0002"], *folders).as_text() == text
+
+
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ({"incident_id": "INC-0002"}, "about.json: incident_id: is not the name of the folder"),
+        ({"origin": "PAT-000123"}, "about.json: origin: "),
+        ({"difficulty": None}, "INC-0001: .*origin and difficulty: do not fit"),
+        ({"answer": "PAT-000123"}, "about.json: answer: "),
+    ],
+)
+def test_what_is_said_about_an_incident_has_to_fit(tmp_path, changed, problem) -> None:
+    answers = Path(shutil.copytree(FIXTURES / "answers", tmp_path / "answers"))
+    change(answers / "INC-0001/about.json", lambda data: data.update(changed))
+    with pytest.raises(FormatError, match=problem) as caught:
+        build_set(["INC-0001"], FIXTURES / "incidents", answers)
+    assert "PAT-000123" not in str(caught.value)
 
 
 def test_the_set_knows_the_same_ids_as_the_evidence() -> None:

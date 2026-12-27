@@ -27,6 +27,7 @@ incidents/INC-3fa2/evidence/            what the agent may read
   manifest_nodes.jsonl  lineage.jsonl  finding_counts.jsonl
 evals/answers/INC-3fa2/expected.json    cause, object at fault, affected tables
 evals/answers/INC-3fa2/supporting.json  the facts that prove it, each with its evidence ids
+evals/answers/INC-3fa2/about.json       question, origin and measured difficulty
 evals/answers/INC-3fa2/changes.json     why an answer changed, only when one did
 ```
 
@@ -40,6 +41,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - A service start can have several log files, such as one per hour. They stand in `logs.jsonl` in the order of time, and are read as one log.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
+- `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
 - `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
 ## The object at fault

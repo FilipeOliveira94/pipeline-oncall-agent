@@ -19,7 +19,7 @@ import pwd
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import IO, Any
 
@@ -37,8 +37,19 @@ def record_path() -> pathlib.Path:
 @dataclass(frozen=True)
 class _Request:
     stage: Stage
+    run: str
     usd: Decimal
     settled: bool = False
+
+
+@dataclass(frozen=True)
+class RunSpending:
+    settled: Decimal
+    # Reservations with no known cost, at the most they can have cost.
+    unsettled: Decimal
+    unsettled_requests: int
+    # 0: the record does not know the run.
+    requests: int
 
 
 @dataclass(frozen=True)
@@ -103,11 +114,7 @@ class Spending:
 
 
 def spending_by_stage() -> dict[Stage, StageSpending]:
-    """Read without creating the record. With no record, nothing was spent."""
-    requests: dict[int, _Request] = {}
-    if record_path().exists():
-        with _open_record() as file:
-            requests = _read(file)
+    requests = _recorded()
     found = {}
     for stage, limit in STAGE_LIMITS_USD.items():
         unsettled = [r.usd for r in requests.values() if r.stage is stage and not r.settled]
@@ -115,6 +122,25 @@ def spending_by_stage() -> dict[Stage, StageSpending]:
             limit, _sum(requests, stage), sum(unsettled, Decimal(0)), len(unsettled)
         )
     return found
+
+
+def spending_of_run(run: str) -> RunSpending:
+    mine = [request for request in _recorded().values() if request.run == run]
+    unsettled = [request.usd for request in mine if not request.settled]
+    return RunSpending(
+        settled=sum((request.usd for request in mine if request.settled), Decimal(0)),
+        unsettled=sum(unsettled, Decimal(0)),
+        unsettled_requests=len(unsettled),
+        requests=len(mine),
+    )
+
+
+def _recorded() -> dict[int, _Request]:
+    """Read without creating the record. With no record, nothing was spent."""
+    if not record_path().exists():
+        return {}
+    with _open_record() as file:
+        return _read(file)
 
 
 def _sum(requests: dict[int, _Request], stage: Stage | None = None) -> Decimal:
@@ -147,9 +173,9 @@ def _read(file: IO[str]) -> dict[int, _Request]:
             if not (whole and usd.is_finite() and usd >= 0):
                 raise ValueError
             if entry["event"] == "reserved" and earlier is None:
-                requests[number] = _Request(Stage(entry["stage"]), usd)
+                requests[number] = _Request(Stage(entry["stage"]), entry["run"], usd)
             elif entry["event"] == "settled" and earlier and not earlier.settled:
-                requests[number] = _Request(earlier.stage, usd, settled=True)
+                requests[number] = replace(earlier, usd=usd, settled=True)
             else:
                 raise ValueError
     except (ValueError, KeyError, TypeError, ArithmeticError):

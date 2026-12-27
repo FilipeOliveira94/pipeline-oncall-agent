@@ -5,12 +5,18 @@ Adapted from `evals/harness/record.py` of governed-metrics-mcp at e1dbbde. Here 
 """
 
 import json
+import time
+from collections.abc import Sequence
+from contextlib import suppress
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
+from anthropic.types import Message
 from pydantic import Field, JsonValue, model_validator
 
 from pipeline_oncall_agent.answer import Answer
+from pipeline_oncall_agent.model.client import ModelClient
+from pipeline_oncall_agent.model.errors import PaidRunError
 from pipeline_oncall_agent.model.prices import Usage
 from pipeline_oncall_agent.schema import FormatError, Name, Strict, Text, parse
 
@@ -108,3 +114,57 @@ class Conversation(Strict):
         except FormatError as error:
             raise ValueError(str(error)) from None
         return self
+
+
+class Draft:
+    """A conversation while it runs. Whoever starts it holds it, so a stop loses no request.
+
+    It is the only way to the model, so every request has the prompt and tools it was made with.
+    """
+
+    def __init__(
+        self,
+        client: ModelClient | None = None,
+        system: str = "",
+        tools: Sequence[dict[str, Any]] = (),
+    ) -> None:
+        self._client, self._system, self._tools = client, system, list(tools)
+        self._started = time.monotonic()
+        self.requests: list[Request] = []
+        self.steps: list[Remark | Call | Form] = []
+
+    def ask(self, messages: list[dict[str, Any]]) -> Message:
+        if self._client is None:
+            raise PaidRunError("this one has no model to ask")
+        message, usage = self._client.ask(self._system, self._tools, messages)
+        self.requests.append(
+            Request(model=message.model, stop_reason=message.stop_reason, usage=usage)
+        )
+        return message
+
+    def ended(self, ended: Ended) -> Conversation:
+        return self._as(ended, None, self.steps)
+
+    def stopped(self, error: str) -> Conversation:
+        """For a stop from outside. A stop that came just after the end changes nothing: with an
+        accepted form as its last step, the conversation is answered."""
+        for ended in (Ended.ANSWERED, Ended.INVENTED):
+            with suppress(ValueError):
+                return self._as(ended, None, self.steps)
+        with suppress(ValueError):
+            return self._as(Ended.ERROR, error, self.steps)
+        # The steps contradict each other, which is a bug in the arm. The requests did cost money.
+        return self._as(Ended.ERROR, error, [])
+
+    def _as(
+        self, ended: Ended, error: str | None, steps: Sequence[Remark | Call | Form]
+    ) -> Conversation:
+        if self._client and not self.requests and ended is not Ended.ERROR:
+            raise ValueError("an arm with a model ended without asking it")
+        return Conversation(
+            ended=ended,
+            error=error,
+            seconds=round(time.monotonic() - self._started, 3),
+            requests=tuple(self.requests),
+            steps=tuple(steps),
+        )
