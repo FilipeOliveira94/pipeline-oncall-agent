@@ -177,10 +177,24 @@ A setting can end up in a file, a table or a log, so none may have a word that t
 | --- | --- |
 | `uv run python -m evals.split check` | Says whether the hidden files are the committed ones and follow the rules of the split. Shows an id at most |
 | `uv run python -m evals.split amend --scenario <N> --set <file> --reason "<text>"` | Corrects an entry in either half, without showing it. Every hash changes, so the new ones do not show which entry did. The old files stay in the private folder, and the old hashes in `kept_aside.json` |
+| `uv run python -m evals.split rewrite --rules <file> --reason "<text>"` | Gives the settings of all failure entries the form of the contract, in both halves at once. It changes nothing else, and nothing at all when one entry does not fit. It says only that it worked or that it failed, never why |
 
+- The rules file of `rewrite` says where each setting comes from. [`rules.py`](../evals/rules.py) has its form. The file is not public: it has names and values that settings could have had. The command puts a copy next to the old files.
 - The reason of a correction is public. It must not name a scenario, a cause or an object.
 - `--set` is a JSON file of field and new value, such as `{"facts.2": {...}, "settings.parameters.stopped_hours": 3}`. `{export_date}`, `{table}` or another parameter in a value stands for the entry's own. The id, scenario, kind and seed cannot be corrected.
 - `draw` runs once. It refuses when a split exists.
+
+If a correction is not merged, Filipe puts the old files back. `<n>` is the number of corrections in the `kept_aside.json` that is not merged. No agent runs this, because it names the private folder. No line shows an entry:
+
+<!-- way back -->
+
+```bash
+cd ~/.local/share/pipeline-oncall-agent/heldout &&
+mv before-<n> refused-<n> &&
+mv incidents refused-<n>/rewritten &&
+mv refused-<n>/incidents incidents &&
+mv refused-<n>/secret.json secret.json
+```
 
 ## Settled and open fields
 
