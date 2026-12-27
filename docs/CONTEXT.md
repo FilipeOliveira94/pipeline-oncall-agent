@@ -14,7 +14,7 @@ An AI agent that diagnoses data pipeline failures with cited evidence and measur
 
 ## Scope
 
-The agent returns the probable cause, evidence with links, affected downstream tables, next step from the runbook and a confidence level.
+The agent returns the probable cause, evidence with links, affected tables, next step from the runbook and a confidence level.
 
 | Input | Source |
 | --- | --- |

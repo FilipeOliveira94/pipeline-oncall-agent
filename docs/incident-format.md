@@ -54,9 +54,38 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 | --- | --- |
 | `facts` | Each search is a record search (an evidence file and field values) or a log search (a task or service and a regular expression). Every line that a search finds is an id of that fact |
 | `names_cause`, `failing_task` | An incident is `direct` when an id of a fact that names the cause is within the last 200 lines of the failing task's log. Otherwise, or when no task failed, it is `indirect`. `expected_difficulty` is only the estimate from reading the platform's code |
-| `affected_from` | The Gold tables that stay old or wrong: the tables named here that are Gold, and every Gold table downstream of them in the recorded dbt manifest |
+| `affected_from` | The start of the list of affected tables, in any layer: see [Affected tables](#affected-tables) |
 | `needs` | The Open Data Platform issues that have to be done before the recording |
 | `settings` | The simulator seed, the date of the export (for the stream, the day of the incident) and the parameters of the fault |
+
+### Affected tables
+
+An affected table is every table that the failure left with missing, wrong or old data, in any layer, the one at fault included. A healthy run has none. The recorder makes the list in this order:
+
+| Step | Rule |
+| --- | --- |
+| 1. Start | The tables that `affected_from` names, and every Gold table downstream of them in the recorded dbt manifest |
+| 2. Take out what is good | Only when the failing task is in `transform_lakehouse`: each Bronze or Silver table that a run of that DAG wrote after the stopped export of its source landed. It can be the failing run, an earlier one or a later one, because an open check fails again in each new run |
+| 3. Take out what had no file | Each Bronze or Silver table for which the stopped export has no file. Today that is only `canopy_surveys`, which comes on the 1st of a month |
+| 4. Keep the table at fault | When the object at fault is a table, it is always on the list |
+| 5. Only what can be found | A table counts only when the recorded manifest names it. Models that start with `int_` never become a table and do not count. The platform's own bookkeeping does not count either: `silver_audit`, `gold_audit` and `gold_staging` |
+
+- **The stopped export** is the one that the failure kept from reaching Gold, which may not be the one of `settings.export_date`. For an open check, it is the load that opened the check. For another source that the check holds back, it is that source's own waiting export.
+- **A run wrote a batch table** when `dataset_runs` has a `ran` row with its label. `devices_scd2` has no such row. It is good when one run has both a `ran` row for Silver `devices` and a `silver-scd2` step that is `ran` in `step_runs`. The step alone proves nothing: it also says `ran` when it wrote nothing and a check was open.
+- **No failing task, or one in another DAG:** step 2 takes nothing out. The export was refused or never landed, or the stream stopped, so later runs did not load the missing data. This covers all telemetry, which writes no `dataset_runs`.
+
+An outage affects what the run would have built from the failed step on:
+
+| Scenario | On the list | Not on the list |
+| --- | --- | --- |
+| 9, MinIO down during the landing | Bronze, Silver and Gold of that source | - |
+| 10, Kafka down | Telemetry in Bronze and Silver, and the Gold tables that read it | - |
+| 12, work volume full | The tables not yet written when the task stopped, and Gold | Bronze and Silver tables written before that |
+| 14, Trino login refused | Gold | Bronze and Silver, which were already good |
+| 17, a failed Bronze check | The table with the open check, Silver and Gold | The other Bronze tables |
+| 18, a failed Silver check | The table with the open check, and Gold | Bronze and the other Silver tables |
+
+The agent can find the same tables. The manifest names them and links Silver to Gold. It has no link from Bronze to Silver, because Spark does that step, but a Silver table has the name of its Bronze table, sometimes with an ending (`readings`, `readings_device_hour`). Five tables that a failure can leave old are not in the manifest, so they never count: four of the five `_scd2` tables and `silver.bioguardia_telemetry__alerts_quarantine`.
 
 ### The 24 scenarios
 
