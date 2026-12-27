@@ -63,7 +63,7 @@ With the plan of POA-28, approved by Filipe on 2026-12-27:
 
 - **An arm gets the question, the gate of its incident and the way to the model, and nothing else.** The way to the model (`Draft` in `conversation.py`) holds the prompt and the tools that the run records, so no arm can send another prompt or leave out a request.
 - **A run keeps its own total from the spending record.** The record is on one PC, and CI and the report cannot read it. What is known to be paid and what may have been paid (a timeout) stay apart.
-- **Resume refuses any change to a committed file outside `evals/runs/`,** docs included. That is stricter than needed, and simple.
+- **Resume refuses any change to a committed file outside `evals/runs/` and `evals/reports/`,** docs included. That is stricter than needed, and simple. POA-29 added the second folder, because the report of one run stopped another from starting or going on.
 - **A development run needs a recording for every entry** and leaves the pilots out, so a run on a part cannot pass for one on the whole set.
 - **The `final` stage is refused until POA-22.** A run holds the right answers, so that issue first decides where the final one is made.
 
