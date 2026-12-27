@@ -147,7 +147,17 @@ def test_a_name_of_the_platform_is_not_a_telling_word(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "word", ["planted", "planted_row", "defect_flag", "inc_c7aa", "x_poa36", "odp_217", "a_fault"]
+    "word",
+    [
+        "planted",
+        "planted_one",
+        "plots_planted",
+        "defect_flag",
+        "inc_c7aa",
+        "x_poa36",
+        "odp_217",
+        "a_fault",
+    ],
 )
 def test_a_telling_word_is_refused(word: str) -> None:
     assert not follows(entry(5, {**SOUND[5], "extra_column": word}))
@@ -204,10 +214,14 @@ def test_ready_names_what_is_wrong_in_a_public_entry(
     places: Places, capfd: pytest.CaptureFixture[str]
 ) -> None:
     write(places.public, entry(1, {}, 5))
+    (places.public / "INC-0503.json").rename(places.public / "INC-0502.json")
     code, half, public = ready(places, capfd)
     assert code == 1
     assert half.endswith("yes")
-    assert public[0] == "failed: INC-0501: settings: table: Field required"
+    assert public[:2] == [
+        "failed: INC-0501: settings: table: Field required",
+        "failed: INC-0502.json: incident_id: is not the name of the file",
+    ]
 
 
 def test_the_public_entries_follow_the_contract() -> None:

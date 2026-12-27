@@ -21,8 +21,9 @@ LOOKBACK_DAYS = 7  # The landing looks for corrections of this many earlier days
 # The platform's own planted_on, planted_month, lots_planted and seedlings_planted are
 # about trees.
 TELLING = re.compile(
-    r"(?<!de)fault|inject|drill|(?<!lots_)(?<!seedlings_)planted(?!_on|_month)|scenario|defect"
-    r"|simulat|sabotag|chaos|benchmark|kept.?aside|held.?out"
+    r"(?<!(?<![a-z])lots_)(?<!(?<![a-z])seedlings_)planted(?!_(on|month)(?![a-z]))"
+    r"|(?<!de)fault|inject|drill|scenario|defect|simulat|sabotag|chaos|benchmark"
+    r"|kept.?aside|held.?out"
     r"|(?<![a-z])(inc[-_]?[0-9a-f]{4}|(poa|odp)[-_]?[0-9])",
     re.IGNORECASE,
 )
