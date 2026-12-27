@@ -8,6 +8,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "anthropic==2.25.0",
     "httpx2==2.18.1",
+    "pydantic==2.14.4",
 ]
 
 [project.scripts]
@@ -38,6 +39,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # evals/ is not in the package
 addopts = "--strict-markers -m 'not integration and not paid'"
 markers = [
     "integration: needs the ODP Compose stack; never runs in CI",

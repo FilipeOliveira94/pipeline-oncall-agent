@@ -1,0 +1,1 @@
+{"source_id": "bioguardia_ops", "dataset": "export_manifest", "execution_id": "2026-12-19-v1", "frequency": "daily", "window_start": "2026-12-19T03:00:00Z", "window_end": "2026-12-20T03:00:00Z", "dag_id": "ingest_bioguardia_ops", "airflow_run_id": "scheduled__2026-12-20T03:00:00+00:00", "row_count": 14, "recorded_at": "2026-12-20T05:19:00Z"}

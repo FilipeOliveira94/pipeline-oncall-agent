@@ -1,0 +1,1 @@
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "state": "success", "logical_date": null, "data_interval_start": null, "data_interval_end": null, "start_date": "2026-12-21T10:00:01Z", "end_date": "2026-12-21T10:02:00Z"}

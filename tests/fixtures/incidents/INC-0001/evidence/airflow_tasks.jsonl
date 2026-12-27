@@ -1,0 +1,4 @@
+{"dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "task_id": "bronze", "try_number": 1, "state": "success", "start_date": "2026-12-20T05:20:05Z", "end_date": "2026-12-20T05:26:00Z"}
+{"dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "task_id": "silver", "try_number": 1, "state": "success", "start_date": "2026-12-20T05:27:00Z", "end_date": "2026-12-20T05:38:00Z"}
+{"dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "task_id": "dbt_build", "try_number": 1, "state": "failed", "start_date": "2026-12-20T05:41:00Z", "end_date": "2026-12-20T05:43:14Z"}
+{"dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "task_id": "record_storage", "try_number": 0, "state": "upstream_failed", "start_date": null, "end_date": null}

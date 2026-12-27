@@ -1,0 +1,19 @@
+{
+  "incident_id": "INC-0001",
+  "facts": [
+    {
+      "fact": "Trino stopped the query of the Gold build at its memory limit",
+      "evidence_ids": [
+        "logs/dbt_build-1:4",
+        "step_runs:3",
+        "lineage:1"
+      ]
+    },
+    {
+      "fact": "The findings table was skipped after it",
+      "evidence_ids": [
+        "logs/dbt_build-1:3"
+      ]
+    }
+  ]
+}

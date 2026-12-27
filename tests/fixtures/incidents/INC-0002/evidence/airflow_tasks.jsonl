@@ -1,0 +1,5 @@
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "bronze", "try_number": 1, "state": "skipped", "start_date": "2026-12-21T10:00:05Z", "end_date": "2026-12-21T10:00:09Z"}
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "bronze_checks", "try_number": 1, "state": "skipped", "start_date": "2026-12-21T10:00:15Z", "end_date": "2026-12-21T10:00:19Z"}
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "silver", "try_number": 1, "state": "skipped", "start_date": "2026-12-21T10:00:25Z", "end_date": "2026-12-21T10:00:29Z"}
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "silver_scd2", "try_number": 1, "state": "skipped", "start_date": "2026-12-21T10:00:35Z", "end_date": "2026-12-21T10:00:39Z"}
+{"dag_id": "transform_lakehouse", "run_id": "manual__2026-12-21T10:00:00+00:00", "task_id": "silver_checks", "try_number": 1, "state": "skipped", "start_date": "2026-12-21T10:00:45Z", "end_date": "2026-12-21T10:00:49Z"}

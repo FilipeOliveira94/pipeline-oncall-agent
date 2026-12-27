@@ -1,0 +1,12 @@
+{
+  "incident_id": "INC-0001",
+  "cause": "resource_exhausted",
+  "object": {
+    "kind": "task",
+    "name": "transform_lakehouse.dbt_build"
+  },
+  "affected_tables": [
+    "bioguardia_operations.mart_bioguardia_patrol_coverage",
+    "bioguardia_operations.fct_bioguardia_operations_quality_findings"
+  ]
+}

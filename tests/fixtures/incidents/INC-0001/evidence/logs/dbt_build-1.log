@@ -1,0 +1,5 @@
+{"timestamp": "2026-12-20T05:41:02Z", "level": "info", "event": "dbt build started"}
+{"timestamp": "2026-12-20T05:43:10Z", "level": "info", "event": "1 of 2 ERROR creating table model bioguardia_operations.mart_bioguardia_patrol_coverage"}
+{"timestamp": "2026-12-20T05:43:11Z", "level": "info", "event": "2 of 2 SKIP relation bioguardia_operations.fct_bioguardia_operations_quality_findings"}
+{"timestamp": "2026-12-20T05:43:12Z", "level": "error", "event": "event=step_failed run_id=\"asset_triggered__2026-12-20T05:20:00+00:00\" step=dbt-build layer=gold source_id=bioguardia_operations dataset=mart_bioguardia_patrol_coverage error_type=trino_resources message=\"dbt build failed for mart_bioguardia_patrol_coverage: Trino EXCEEDED_LOCAL_MEMORY_LIMIT\""}
+{"timestamp": "2026-12-20T05:43:13Z", "level": "error", "event": "Task failed with exception"}

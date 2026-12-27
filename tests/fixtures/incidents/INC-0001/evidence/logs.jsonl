@@ -1,0 +1,1 @@
+{"name": "dbt_build-1", "source": {"kind": "task", "dag_id": "transform_lakehouse", "run_id": "asset_triggered__2026-12-20T05:20:00+00:00", "task_id": "dbt_build", "try_number": 1}, "total_lines": 5}
