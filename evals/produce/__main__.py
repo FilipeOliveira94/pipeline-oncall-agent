@@ -79,11 +79,12 @@ def main(
         return 0 if ok else 1
     try:
         if args.command == "up":
-            print(f"up, on the platform's commit {stack.up(args.commit)}")
+            done = f"up, on the platform's commit {stack.up(args.commit)}"
         else:
             stack.down()
-            incidents.forget()
-            print("down, and its data is gone")
+            done = "down, and its data is gone"
+        incidents.forget()  # What was saved is of a stack that is gone.
+        print(done)
     except StackError as error:
         print(f"failed: {error}")
         return 1

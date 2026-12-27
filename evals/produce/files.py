@@ -243,8 +243,8 @@ def _empty_ids(drop: Drop, name: str) -> Objects:
 def _withhold(entry: Entry, store: Store) -> Objects:
     settings, day = _settings(entry, LateDrop)
     complete = [drop for drop in drops_of(store, settings.source, day) if drop.complete]
-    if not complete:
-        raise FaultError("the drop is not complete before the fault")
+    if not complete or problems(complete[-1]):
+        raise FaultError("the drop is not complete and sound before the fault")
     return {drop.prefix + SUCCESS: None for drop in reversed(complete)}
 
 

@@ -31,7 +31,7 @@ _SECRETS = (*(f"{name}_PASSWORD" for name in _ACCOUNTS), "AIRFLOW_JWT_SECRET")
 # Runs in the container. What to read or write is on stdin, so no process list has it.
 # The content types are the ones that the platform's simulator sets.
 _OBJECTS = """
-import json, os, sys, boto3
+import io, json, os, sys, boto3
 from botocore.config import Config
 env, stdin, stdout = os.environ, sys.stdin.buffer, sys.stdout.buffer
 request, bucket = json.loads(stdin.readline()), env["ODP_LANDING_BUCKET"]
@@ -49,12 +49,15 @@ if "read" in request:
     found = [s3.get_object(Bucket=bucket, Key=key)["Body"].read() for key in keys]
     stdout.write(json.dumps([[k, len(body)] for k, body in zip(keys, found)]).encode() + b"\\n")
     stdout.write(b"".join(found))
-for key, size in request.get("write", ()):
+writes, content = request.get("write", ()), io.BytesIO(stdin.read())
+if len(content.getbuffer()) != sum(size or 0 for _, size in writes):
+    sys.exit(1)  # The request was cut off.
+for key, size in writes:
     if size is None:
         s3.delete_object(Bucket=bucket, Key=key)
     else:
         kind = "application/gzip" if key.endswith(".gz") else "application/json"
-        s3.put_object(Bucket=bucket, Key=key, Body=stdin.read(size), ContentType=kind)
+        s3.put_object(Bucket=bucket, Key=key, Body=content.read(size), ContentType=kind)
 """
 
 Run = Callable[..., subprocess.CompletedProcess[bytes]]

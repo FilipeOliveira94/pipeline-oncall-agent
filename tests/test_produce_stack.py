@@ -1,7 +1,9 @@
 """The guard of the throwaway stack, against a Docker that only answers questions."""
 
 import json
+import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -207,6 +209,28 @@ def test_no_variable_or_error_of_the_caller_gets_through(
     assert main(["down"], stack=stack, incidents=incidents) == 1
     output = "".join(capfd.readouterr())
     assert output == "INC-e967: failed: a docker command failed\nfailed: a docker command failed\n"
+
+
+def test_up_forgets_an_older_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Stack, "up", lambda self, commit: commit)
+    incidents = Incidents({}, Places(private=tmp_path / "private"), saved=tmp_path / "saved")
+    (incidents.saved / "INC-e967").mkdir(parents=True)
+    assert (main(["up"], incidents=incidents), incidents.saved.exists()) == (0, False)
+
+
+def test_a_write_that_is_cut_off_writes_nothing(tmp_path: Path) -> None:
+    """The program of the container, with a made-up boto3 that prints what is put."""
+    client = "class client:\n __init__ = lambda *_, **__: None\n"
+    put = " put_object = lambda _, Key, Body, **__: print(Key, Body.decode())\n"
+    (tmp_path / "boto3.py").write_text(client + put)
+    (tmp_path / "botocore").mkdir()
+    (tmp_path / "botocore/config.py").write_text("Config = dict\n")
+    env = dict.fromkeys(re.findall(r'env\["(\w+)"\]', module._OBJECTS), "x")
+    request = b'{"write": [["a", 3], ["b", 2]]}\n'
+    for sent, code, printed in ((b"onetw", 0, b"a one\nb tw\n"), (b"onet", 1, b"")):
+        program = [sys.executable, "-c", module._OBJECTS]
+        done = subprocess.run(program, input=request + sent, env=env, cwd=tmp_path, stdout=-1)  # noqa: S603
+        assert (done.returncode, done.stdout) == (code, printed)
 
 
 def test_the_settings_are_private_and_the_passwords_random(docker: Docker, folder: Path) -> None:

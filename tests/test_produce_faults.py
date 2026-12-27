@@ -116,7 +116,7 @@ def test_a_fault_needs_a_sound_drop_and_a_first_version(incidents: Incidents) ->
     before = dict(store)
     assert "second version" in outcome(incidents, "start", f"{PUBLIC}05")[1]
     del store[f"{OPS}/export_version=1/species.csv.gz"]
-    assert "not sound" in outcome(incidents, "start", f"{PUBLIC}01")[1]
+    assert all("sound" in outcome(incidents, "start", f"{PUBLIC}0{n}")[1] for n in (1, 3))
     del store[f"{OPS}/export_version=1/_SUCCESS"]
     # The finance drop can be held back, but the operations one did not arrive.
     assert "not sound" in outcome(incidents, "start", f"{PUBLIC}04")[1]
