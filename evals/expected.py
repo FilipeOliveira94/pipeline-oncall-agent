@@ -29,13 +29,9 @@ class ExpectedAnswer(Verdict):
 
     @field_validator("object")
     @classmethod
-    def _kind_of_the_cause(
-        cls, value: FaultObject | None, info: ValidationInfo
-    ) -> FaultObject | None:
-        if (cause := info.data.get("cause")) is None:
-            return value
-        kinds = CAUSES[cause].object_kinds
-        if kinds and (value is None or value.kind not in kinds):
+    def _is_there(cls, value: FaultObject | None, info: ValidationInfo) -> FaultObject | None:
+        cause = info.data.get("cause")
+        if value is None and cause and (kinds := CAUSES[cause].object_kinds):
             raise ValueError(f"must be a {' or a '.join(kinds)} for this cause")
         return value
 

@@ -34,6 +34,7 @@ def read(answer: dict[str, object]) -> Answer:
         UNKNOWN_ANSWER,
         HEALTHY_ANSWER,
         ANSWER | {"object": None},
+        ANSWER | {"object": {"kind": "service", "name": "postgres"}},
         # An id of live mode: a key instead of a line, with a run id in it.
         ANSWER
         | {
@@ -66,6 +67,13 @@ def test_good_answer_passes(answer: dict[str, object]) -> None:
         (ANSWER | {"object": {"kind": "table", "name": "patrols"}}, "object.name"),
         (ANSWER | {"object": {"kind": "task", "name": "silver"}}, "object.name"),
         (ANSWER | {"object": {"kind": "service", "name": "Trino server"}}, "object.name"),
+        # Right in every other way, and not an object that this cause can have.
+        (ANSWER | {"cause": "invalid_records"}, "object"),
+        (ANSWER | {"cause": "service_unavailable"}, "object"),
+        (ANSWER | {"object": {"kind": "table", "name": "silver.a"}}, "object"),
+        # Close to the platform's names, which are "postgres" and "telemetry-bronze".
+        (ANSWER | {"object": {"kind": "service", "name": "postgresql"}}, "object.name"),
+        (ANSWER | {"object": {"kind": "service", "name": "telemetry_bronze"}}, "object.name"),
         (HEALTHY_ANSWER | {"object": ANSWER["object"]}, "object"),
         (HEALTHY_ANSWER | {"affected_tables": ["silver.a"]}, "affected_tables"),
         ({k: v for k, v in ANSWER.items() if k != "confidence"}, "confidence"),
@@ -85,3 +93,12 @@ def test_cause_list_is_closed_and_explained() -> None:
         assert info.definition.count(". ") == 0 and info.definition.endswith("."), cause
         assert info.fits and info.does_not_fit, cause
         assert bool(info.object_kinds) == (cause != Cause.HEALTHY)
+
+
+def test_the_form_says_what_to_name_instead() -> None:
+    """The message goes back to the model, so it has to be enough to correct the answer."""
+    with pytest.raises(FormatError, match="object: .*must be a table for this cause"):
+        read(ANSWER | {"cause": "file_corrupt"})
+    with pytest.raises(FormatError, match="object.name: .*trino") as caught:
+        read(ANSWER | {"object": {"kind": "service", "name": "trino-server"}})
+    assert "trino-server" not in str(caught.value)

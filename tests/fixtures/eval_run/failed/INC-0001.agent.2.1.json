@@ -1,0 +1,15 @@
+{
+  "run_id": "eval_run",
+  "incident_id": "INC-0001",
+  "arm": "agent",
+  "repetition": 2,
+  "conversation": {
+    "ended": "error",
+    "error": "API: OverloadedError 529 req_1",
+    "seconds": 3.0,
+    "requests": [
+      {"model": "claude-sonnet-5-6", "stop_reason": "tool_use", "usage": {"input_tokens": 1000, "output_tokens": 50, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}
+    ],
+    "steps": []
+  }
+}

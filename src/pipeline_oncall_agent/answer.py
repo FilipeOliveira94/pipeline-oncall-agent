@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, ValidationInfo, field_validator
 
-from pipeline_oncall_agent.causes import UNKNOWN, Cause, ObjectKind
+from pipeline_oncall_agent.causes import CAUSES, UNKNOWN, Cause, ObjectKind
 from pipeline_oncall_agent.schema import EvidenceId, Strict, TableName, Text
 
 # The headings that every runbook has (ODP-217). The runbook ids are not fixed yet.
@@ -19,6 +19,28 @@ _OBJECT_NAMES: dict[ObjectKind, tuple[str, str]] = {
     "task": (r"[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+", "<dag_id>.<task_id>"),
     "service": (r"[a-z0-9-]+", "a service of the platform's Compose file"),
 }
+# The services of the platform's docker-compose.yml, read on 2026-12-27. A name that is only close
+# ("postgresql") would be a spelling mistake that counts as a wrong object.
+SERVICES = (
+    "airflow-apiserver",
+    "airflow-dag-processor",
+    "airflow-db-create",
+    "airflow-init",
+    "airflow-scheduler",
+    "bioguardia-ops-export",
+    "bioguardia-telemetry",
+    "debezium",
+    "debezium-init",
+    "kafka",
+    "kafka-init",
+    "minio",
+    "postgres",
+    "spark",
+    "stream-checkpoints-init",
+    "telemetry-bronze",
+    "trino",
+    "trino-auth-init",
+)
 
 
 class FaultObject(Strict):
@@ -34,6 +56,8 @@ class FaultObject(Strict):
             pattern, form = _OBJECT_NAMES[kind]
             if not re.fullmatch(pattern, name):
                 raise ValueError(f"a {kind} is written as {form}")
+            if kind == "service" and name not in SERVICES:
+                raise ValueError(f"the services are {', '.join(SERVICES)}")
         return name
 
 
@@ -47,11 +71,16 @@ class Verdict(Strict):
 
     @field_validator("object")
     @classmethod
-    def _healthy_has_no_object(
+    def _kind_of_the_cause(
         cls, value: FaultObject | None, info: ValidationInfo
     ) -> FaultObject | None:
-        if value is not None and info.data.get("cause") == Cause.HEALTHY:
+        cause = info.data.get("cause", UNKNOWN)
+        if value is None or cause == UNKNOWN:
+            return value
+        if cause == Cause.HEALTHY:
             raise ValueError("must be null when the cause is healthy")
+        if value.kind not in (kinds := CAUSES[Cause(cause)].object_kinds):
+            raise ValueError(f"must be a {' or a '.join(kinds)} for this cause")
         return value
 
     @field_validator("affected_tables")

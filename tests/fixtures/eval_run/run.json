@@ -1,0 +1,39 @@
+{
+ "id": "eval_run",
+ "stage": "development",
+ "started_at": "2026-12-27T12:00:00Z",
+ "commit": "0000000000000000000000000000000000000000",
+ "uncommitted_changes": false,
+ "incident_set_sha256": "58d1f233b4c997be8a81bc47fdbecacda13a15f1802398499ce920969fd120b6",
+ "incidents": [
+  "INC-0001",
+  "INC-0002"
+ ],
+ "repetitions": {
+  "agent": 2,
+  "rules_baseline": 1
+ },
+ "model": {
+  "name": "claude-sonnet-5-6",
+  "effort": "medium",
+  "sdk": "anthropic 2.25.0",
+  "prices_read_on": "2026-12-26",
+  "price": {
+   "input": "2",
+   "cache_write": "2.50",
+   "cache_read": "0.10",
+   "output": "10"
+  },
+  "long_prompt_tokens": 100000,
+  "long_prompt_price": null
+ },
+ "prompt_sha256": {
+  "agent": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "tools_sha256": {
+  "agent": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "limits": {
+  "max_requests": 20
+ }
+}
