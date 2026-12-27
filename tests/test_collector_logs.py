@@ -100,12 +100,26 @@ def test_both_failure_lines_are_taken_apart() -> None:
         "error_type": "DropRejected",
         "message": "ops 2026-12-01 v2: a = b",
     }
-    accents = 'event=step_failed error_type=x message="Jo\\u00e3o \\u0022a\\u0022"'
-    assert read_line(accents)[1] == 'event=step_failed error_type=x message="João \\u0022a\\u0022"'
-    assert failure_fields(read_line(accents)[1])["message"] == 'João "a"'
     # The stream service writes the time first, and an old message can be empty.
     assert failure_fields(f"2026-12-21T10:00:00Z {NEW}") == failure_fields(NEW)
     assert failure_fields("stage=failed error_type=KeyError message=")["message"] == ""
+
+
+@pytest.mark.parametrize(
+    ("message", "in_the_line"),
+    [
+        ('João "x" 😀', r"João \"x\" 😀"),
+        (r"the text \u00e3 and \u0000, C:\new", r"the text \\u00e3 and \\u0000, C:\\new"),
+        ("\\" * 3 + 'ã"', "\\" * 6 + r"ã\""),
+    ],
+)
+def test_a_message_comes_back_as_the_platform_wrote_it(message: str, in_the_line: str) -> None:
+    # step_failure.py writes the message with json.dumps, so letters are escaped in the log.
+    text = f"event=step_failed error_type=x message={json.dumps(message)}"
+    _, line = read_line(airflow(text))
+    assert line == f'event=step_failed error_type=x message="{in_the_line}"'
+    assert failure_fields(line)["message"] == message
+    assert read([airflow(text)]).failures[0].fields["message"] == message
 
 
 @pytest.mark.parametrize(
@@ -134,8 +148,9 @@ def test_an_airflow_record_gives_its_time_its_text_and_the_exception_without_fra
     detail = [{"exc_type": "RuntimeError", "exc_value": "exited", "frames": frames}, "odd", None]
     raw = airflow("\x1b[31mTask\x1b[0m failed\nhere", error_detail=detail, logger="LOGGER")
     assert read_line(raw) == ("2026-12-20T05:43:12Z", "Task failed here | RuntimeError: exited")
-    killed = airflow("Process exited", exit_code=137, signal="SIGKILL", more={"a": "FRAME"})
-    assert read_line(killed)[1] == "Process exited | exit_code=137 | signal=SIGKILL"
+    fields = {"exit_code": 137, "signal": "SIGKILL", "run_id": "r", "more": {"a": "FRAME"}}
+    killed = airflow("after stage=failed the process exited", **fields)
+    assert read_line(killed)[1].endswith("exited | exit_code=137 | signal=SIGKILL")
     assert failure_fields(read_line(airflow(NEW, exit_code=1))[1]) == failure_fields(NEW)
     assert read_line('{"event": "a\\ud800b"}')[1] == "a b"  # It could not be written to a file.
 
@@ -188,7 +203,7 @@ def test_long_lines_do_not_push_the_failure_out(width: int) -> None:
 
 
 def test_a_cut_line_shows_the_part_that_mattered() -> None:
-    texts = ["a" * 3000 + " KeyError: here " + "b" * 3000, "c" * 5000 + "Needle" + "d" * 3000]
+    texts = ["a" * 3000 + " KeyError: here " + "b" * 3000, "ß" * 5000 + "Needle" + "d" * 3000]
     result = read(texts, search="needle")
     assert "KeyError: here" in result.lines[0].text
     assert "Needle" in result.lines[1].text

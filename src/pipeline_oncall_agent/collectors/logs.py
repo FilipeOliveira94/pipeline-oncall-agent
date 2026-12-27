@@ -22,10 +22,13 @@ _COLOUR = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 # which JSON can hold, cannot be written to a file.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]+")
 # A failure line has its message as JSON, where "ã" is \u00e3. The cleaning has to see "ã".
-_ESCAPED = re.compile(r"(?:\\u[0-9a-fA-F]{4})+")
-_FAILURE_FORM = re.compile(r"event=step_failed|stage=failed")
+# The first two forms are an escaped backslash, which stays, and a letter in two halves.
+_ESCAPED = re.compile(
+    r"\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}"
+)
 # Of an Airflow record, besides the text: the same on every line, or only a place in code.
 _NOT_SHOWN = {"timestamp", "level", "event", "logger", "filename", "lineno", "error_detail"}
+_NOT_SHOWN |= {"ti_id", "dag_id", "task_id", "run_id", "try_number", "map_index"}
 
 # Airflow marks all of stderr as an error, and Spark writes its normal output there.
 # So the level of the record says nothing, and the text decides.
@@ -41,6 +44,7 @@ _ERROR = re.compile(
 )
 
 _TIME = r"(?:\d{4}-\d\d-\d\d[T ]\S+\s+)?"
+_FAILURE_START = re.compile(rf"{_TIME}(?:event=step_failed|(?:ERROR )?stage=failed) ")
 # ODP-54. A value that is not a plain word is a JSON string.
 _NEW_FORM = re.compile(
     rf"{_TIME}event=step_failed"
@@ -69,9 +73,9 @@ def read_line(raw: str) -> tuple[str | None, str]:
             stamp = record.get("timestamp")
             time = _one_line(stamp) if isinstance(stamp, str) else None
             text = record["event"]
-            if not _FAILURE_FORM.search(text):
+            if not _FAILURE_START.match(text):
                 text = " | ".join([text, *_plain_fields(record), *_exceptions(record)])
-    return time, _one_line(text)
+    return time, _one_line(_ESCAPED.sub(_letter, text))
 
 
 def _plain_fields(record: Mapping[str, object]) -> list[str]:
@@ -89,14 +93,13 @@ def _exceptions(record: Mapping[str, object]) -> list[str]:
 
 
 def _one_line(text: str) -> str:
-    text = _ESCAPED.sub(_letters, text)
     return _CONTROL.sub(" ", _COLOUR.sub("", text)).rstrip()
 
 
-def _letters(escaped: re.Match[str]) -> str:
-    letters = json.loads(f'"{escaped[0]}"')
+def _letter(escaped: re.Match[str]) -> str:
+    letter = json.loads(f'"{escaped[0]}"')
     # A quote or a backslash would change where the message ends.
-    return escaped[0] if '"' in letters or "\\" in letters else letters
+    return letter if letter.isprintable() and letter not in '"\\' else escaped[0]
 
 
 def error_at(text: str) -> int:
@@ -142,7 +145,9 @@ def pick(
     The lines are clean already. The fields of a failure line are cleaned again, because
     a letter that is escaped in the line is a plain one only after it is taken apart.
     """
-    wanted = search.strip().casefold() if search else ""
+    term = search.strip() if search else ""
+    # Plain text, not a pattern. In the text itself, so the place found is the right one.
+    wanted = re.compile(re.escape(term), re.IGNORECASE) if term else None
     total = matched = failed = 0
     before: deque[tuple[int, LogLine]] = deque(maxlen=BEFORE_ERROR)
     last: deque[tuple[int, LogLine]] = deque(maxlen=LAST_LINES)
@@ -155,9 +160,9 @@ def pick(
 
     for number, whole in enumerate(log, start=1):
         total = number
-        found_at = whole.text.casefold().find(wanted) if wanted else -1
+        match = wanted.search(whole.text) if wanted else None
         wrong_at = error_at(whole.text)
-        entry = (number, _shorter(whole, limits.text, found_at if found_at >= 0 else wrong_at))
+        entry = (number, _shorter(whole, limits.text, match.start() if match else wrong_at))
         if error is not None and number <= error[0] + AFTER_ERROR:
             around.append(entry)
         if error is None and wrong_at >= 0:
@@ -166,7 +171,7 @@ def pick(
         if fields := failure_fields(whole.text):
             failed += 1
             failures.append((*entry, fields))
-        if found_at >= 0:
+        if match:
             matched += 1
             last_match = whole.id
             if len(matches) < MATCHES:

@@ -107,16 +107,19 @@ def test_the_log_of_the_stream_service_is_read_the_same_way() -> None:
 
 def test_a_service_start_with_two_files_is_one_log(incidents: Path) -> None:
     def add_hour(text: str) -> str:
-        return text + text.splitlines()[1].replace("bronze-10", "bronze-11") + "\n"
+        hour = text.splitlines()[1].replace("bronze-10", "bronze-11")
+        return text + hour.replace('lines": 1', 'lines": 900') + "\n"
 
     edit(incidents, "INC-0002", "logs.jsonl", add_hour)
     logs = incidents / "incidents" / "INC-0002" / "evidence" / "logs"
     (logs / "telemetry-bronze-11.log").write_text("the next hour\n")
     collectors = recorded("INC-0002", incidents)
     (start,) = collectors.service_logs("telemetry-bronze").items
-    assert (start.id, start.fields["total_lines"]) == ("logs:2", 2)
-    ids = [line.id for line in collectors.read_log(STREAM).lines]
+    assert (start.id, start.fields["total_lines"]) == ("logs:2", 901)
+    log = collectors.read_log(STREAM)
+    ids = [line.id for line in log.lines]
     assert ids == ["logs/telemetry-bronze-10:1", "logs/telemetry-bronze-11:1"]
+    assert log.left_out == ("the recording has 2 of the 901 lines of this log",)
 
 
 def test_every_id_exists_in_the_recording() -> None:

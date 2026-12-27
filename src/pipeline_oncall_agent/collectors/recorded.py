@@ -79,12 +79,10 @@ class Recorded:
         logs = self._logs(source)
         if not logs:
             return Found(missing="the recording has no such log")
-        notes = tuple(
-            f"the recording has {here:,} of the {log.total_lines:,} lines of this log"
-            for log in logs
-            if (here := len(self._evidence.log_lines[log.name])) < log.total_lines
-        )
-        return Found(self._lines_of(logs), notes=notes)
+        here = sum(len(self._evidence.log_lines[log.name]) for log in logs)
+        total = sum(log.total_lines for log in logs)
+        note = f"the recording has {here:,} of the {total:,} lines of this log"
+        return Found(self._lines_of(logs), notes=(note,) if here < total else ())
 
     def _logs(self, source: TaskSource | ServiceSource) -> list[LogFile]:
         """In the order of the recording, which is the order of time."""
