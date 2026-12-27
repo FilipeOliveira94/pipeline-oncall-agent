@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from model_standin import HAIKU, KEY, OPUS, SONNET, Model, fails, says
 
+from pipeline_oncall_agent import cli
 from pipeline_oncall_agent.model import client as client_module
 from pipeline_oncall_agent.model import credentials, spending
 from pipeline_oncall_agent.model.client import ModelClient, start_paid_run
@@ -340,6 +341,26 @@ def test_an_answer_without_token_counts_counts_in_full() -> None:
     assert _spent() > Decimal("0.32")
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [httpx2.Response(200, html="<p>Hello</p>"), httpx2.Response(200, json=[1])],
+    ids=["a web page", "a list"],
+)
+def test_something_else_than_an_answer_counts_in_full(answer) -> None:
+    with pytest.raises(PaidRunError, match="not an answer"):
+        _ask(Model(answer))
+    assert _spent() > Decimal("0.16")
+
+
+def test_an_answer_can_be_sent_back() -> None:
+    """The way the docstring says, with what the API gave unchanged."""
+    message, _ = _ask(Model(says("Because.")))
+    back = [block.to_dict(mode="json") for block in message.content]
+    model = Model(says())
+    _ask(model, messages=[*QUESTION, {"role": "assistant", "content": back}, *QUESTION])
+    assert model.bodies[0]["messages"][1]["content"] == [{"type": "text", "text": "Because."}]
+
+
 @pytest.mark.parametrize("error", [httpx2.ConnectError("no"), httpx2.ConnectTimeout("no")])
 def test_a_request_that_was_never_sent_costs_nothing(error) -> None:
     assert _outcome(error, again=True)[0] == 3
@@ -460,13 +481,22 @@ def test_a_key_is_never_written_to_the_record(guarded, monkeypatch, record) -> N
         assert any(form in record.read_text() for form in _forms())
 
 
+def test_a_key_given_as_an_argument_is_not_repeated(capsys) -> None:
+    key = "sk-ant-" + "api03-not-a-real-key"
+    for arguments in ([key], ["spending", key], ["spending", "--key", key]):
+        with pytest.raises(SystemExit):
+            cli.main(arguments)
+        err = capsys.readouterr().err
+        assert "[removed]" in err and key not in err
+
+
 @pytest.mark.parametrize("guarded", [True, False])
-def test_an_unexpected_error_of_the_command(guarded, monkeypatch, capsys) -> None:
-    """With its control: the traceback does quote the key when nothing removes it."""
-    from pipeline_oncall_agent import cli
+@pytest.mark.parametrize("kind", [RuntimeError, PaidRunError])
+def test_an_error_of_the_command(kind, guarded, monkeypatch, capsys) -> None:
+    """With its control: the output does quote the key when nothing removes it."""
 
     def broken() -> str:
-        raise RuntimeError(f"a library quoted {KEY!r}") from ValueError(KEY)
+        raise kind(f"a library quoted {KEY!r}") from ValueError(KEY)
 
     keep_out(KEY)
     monkeypatch.setattr(cli, "_spending", broken)
@@ -474,7 +504,7 @@ def test_an_unexpected_error_of_the_command(guarded, monkeypatch, capsys) -> Non
         monkeypatch.setattr(cli, "redacted", lambda text: text)
     assert cli.main(["spending"]) == 1
     out, err = capsys.readouterr()
-    assert "RuntimeError" in err
+    assert "a library quoted" in err
     assert any(form in out + err for form in _forms()) is not guarded
 
 

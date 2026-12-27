@@ -9,6 +9,7 @@ import argparse
 import sys
 import traceback
 from decimal import Decimal
+from typing import NoReturn
 
 from pipeline_oncall_agent.model.credentials import redacted
 from pipeline_oncall_agent.model.errors import PaidRunError
@@ -16,8 +17,14 @@ from pipeline_oncall_agent.model.limits import TOTAL_LIMIT_USD
 from pipeline_oncall_agent.model.spending import spending_by_stage
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """It quotes the argument, and somebody may try to give the key as one."""
+        super().error(redacted(message))
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pipeline-oncall", description=__doc__.splitlines()[0])
+    parser = _Parser(prog="pipeline-oncall", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("spending", help="what each stage has spent and what is left, in USD")
     return parser

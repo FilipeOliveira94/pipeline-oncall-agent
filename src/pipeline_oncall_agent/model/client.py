@@ -93,7 +93,11 @@ class ModelClient:
         self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]
     ) -> tuple[Message, Usage]:
         """One answer of the model. Raises `SpendingLimit` before a request that could pass the
-        limit, and `ApiFailure` when there is no answer."""
+        limit, and `ApiFailure` when there is no answer.
+
+        `messages` is plain JSON. An answer goes back as `block.to_dict(mode="json")` for each of
+        its blocks, the thinking ones included.
+        """
         _check_countable(tools, messages)
         request = {
             "model": self.model,
@@ -138,6 +142,9 @@ class ModelClient:
 
     def _settle(self, number: int, message: Message) -> Usage:
         """Raises before settling when the cost is not known, so the reservation stays."""
+        # The SDK hands on whatever came with a status of 200.
+        if not isinstance(message, Message):
+            raise PaidRunError("what came back is not an answer of the API")
         if message.model != self.model:
             raise PaidRunError(f"asked for {self.model}, and another model answered")
         try:
