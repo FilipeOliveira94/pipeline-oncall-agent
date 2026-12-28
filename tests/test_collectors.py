@@ -6,10 +6,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.base import MAX_LINE, Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result
 from pipeline_oncall_agent.collectors.recorded import Recorded
+from pipeline_oncall_agent.conversation import Conversation
 from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
 from pipeline_oncall_agent.gate import Gate, Refused
 
@@ -189,6 +191,106 @@ def test_every_text_passes_through_the_cleaning(way: str) -> None:
     result = repr(WAYS_OUT[way](cleaned))
     assert "CANAR" not in result
     assert "[removed]" in result
+
+
+class Planted(Stub):
+    """A made-up value in every place that a backend fills, except ids and links."""
+
+    def __init__(self, value: str) -> None:
+        super().__init__(text=f"KeyError: '{value}'")
+
+    def _records(self, *_: object) -> Found[Record]:
+        return Found(super()._records().items, 1, notes=(self.text,), missing=self.text)
+
+    runs = tasks = service_logs = _records
+
+    def lines(self, _: object) -> Found[RawLine]:
+        detail = [{"exc_type": "ValueError", "exc_value": self.text}]
+        texts = [
+            self.text,
+            json.dumps({"timestamp": self.text, "event": f"ERROR {self.text}"}),
+            json.dumps({"event": "x", "error_detail": detail, "reason": self.text}),
+            f"event=step_failed error_type=x message={json.dumps(self.text)}",
+        ]
+        found = [RawLine(f"l:{n}", "link", text) for n, text in enumerate(texts, start=1)]
+        return Found(found, notes=(self.text,))
+
+
+@pytest.mark.parametrize("way", WAYS_OUT)
+@pytest.mark.parametrize("value", VALUES)
+def test_no_planted_value_gets_out(way: str, value: str) -> None:
+    assert value in repr(WAYS_OUT[way](Collectors(Planted(value), clean=str)))
+    result = repr(WAYS_OUT[way](Collectors(Planted(value))))
+    assert "[removed:" in result
+    assert not [part for part in value.split() if len(part) > 2 and part in result]
+
+
+def test_a_collector_that_goes_around_the_cleaning_is_found() -> None:
+    class Around(Collectors):
+        def list_runs(self, dag_id: str | None = None, state: str | None = None) -> Result:
+            return Result(tuple(self._backend.runs(dag_id, state).items), ())
+
+    assert VALUES[0] in repr(WAYS_OUT["list_runs"](Around(Planted(VALUES[0]))))
+
+
+def test_an_id_or_a_link_with_a_value_is_not_shown_and_not_changed() -> None:
+    good, value = Record("r:1", "x/r:1", {"n": 1}), VALUES[-1]
+    records = [good, Record(f"r:{value}", "x", {}), Record("r:3", f"x?by={value}", {})]
+    stub = Stub()
+    stub.runs = lambda *_: Found(records, 3)
+    result = Collectors(stub).list_runs()
+    assert result.items == (good,)
+    assert "2 records have a value in the id that may not be shown" in result.left_out
+
+    for line in (RawLine(f"logs/{value}:2", "x", "b"), RawLine("l:2", f"x/{value}.log:2", "b")):
+        stub.lines = lambda _, line=line: Found([RawLine("l:1", "x:1", "a"), line])
+        log = Collectors(stub).read_log(DBT)
+        assert not log.lines and "the name of this log holds a value" in log.missing
+        with pytest.raises(LookupError, match="may not be shown") as error:
+            list(Collectors(stub).log_lines(DBT))
+        assert value not in repr(error.value)
+    stub.lines = lambda _: Found(missing=f"no log of '{value}'")
+    assert Collectors(stub).read_log(DBT).missing == "no log of '[removed:key]'"
+    with pytest.raises(LookupError, match=r"no log of .\[removed:key"):
+        Collectors(stub).log_lines(DBT)
+
+
+def test_a_trace_and_a_recording_hold_no_planted_value(incidents: Path) -> None:
+    planted = " ".join(f"KeyError: '{value}'" for value in VALUES)
+    message = json.dumps(f"dbt build failed: {planted}")
+    line = f"event=step_failed error_type=x message={message}"
+
+    def plant(text: str) -> str:
+        return text + f"{planted}\n" + json.dumps({"event": line}) + "\n"
+
+    edit(incidents, "INC-0001", "logs/dbt_build-1.log", plant)
+    edit(incidents, "INC-0001", "logs.jsonl", lambda t: t.replace('lines": 5', 'lines": 7'))
+    edit(incidents, "INC-0001", "airflow_runs.jsonl", lambda t: t.replace(TRANSFORM, VALUES[-1]))
+    evidence = incidents / "incidents" / "INC-0001" / "evidence"
+    assert all(value in everything_in(evidence) for value in VALUES)
+
+    collectors = recorded("INC-0001", incidents)
+    log = collectors.read_log(DBT)
+    call = {"kind": "call", "tool": "read_log", "input": {}, "result": repr(log), "is_error": False}
+    trace = Conversation.model_validate_json(
+        json.dumps({"ended": "limit", "error": None, "seconds": 1, "requests": [], "steps": [call]})
+    ).model_dump_json()
+    assert "[removed:value]" in trace
+
+    runs = collectors.list_runs().items[::-1]
+    written = "".join(f"{json.dumps(run.fields)}\n" for run in runs)
+    (evidence / "airflow_runs.jsonl").write_text(written)
+    lines = [line.text for line in collectors.log_lines(DBT)]
+    (evidence / "logs" / "dbt_build-1.log").write_text("".join(f"{line}\n" for line in lines))
+    for value in VALUES:
+        assert value not in trace and value not in everything_in(evidence)
+    again = recorded("INC-0001", incidents)
+    assert [line.text for line in again.log_lines(DBT)] == lines
+    assert [run.fields for run in again.list_runs().items] == [run.fields for run in runs[::-1]]
+
+
+def everything_in(folder: Path) -> str:
+    return "".join(path.read_text() for path in folder.rglob("*") if path.is_file())
 
 
 def test_a_cut_does_not_hide_a_value_from_the_cleaning() -> None:

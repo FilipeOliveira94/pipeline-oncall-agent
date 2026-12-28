@@ -10,6 +10,7 @@ from botocore.exceptions import EndpointConnectionError
 from gate_off import GateOff
 from platform_standin import AIRFLOW, PASSWORD, PLANTED, Platform
 from pydantic import TypeAdapter
+from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
 from pipeline_oncall_agent.collectors.base import Collectors
@@ -320,3 +321,18 @@ def test_the_clients_have_no_way_to_write() -> None:
 
     assert public(Buckets) == {"has", "names", "lines"}
     assert public(AirflowApi) == {"runs", "tasks"}
+
+
+@pytest.mark.parametrize("value", VALUES)
+def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform, value) -> None:
+    text = f"KeyError: '{value}'"
+    failure = f"event=step_failed error_type=x message={json.dumps(text)}"
+    lines = [json.dumps({"event": line, "timestamp": START}) for line in (text, failure)]
+    for name in [*platform.objects, f"{START}/20261221T10.log"]:
+        platform.objects[name] = "\n".join([text, *lines]).encode()
+    platform.runs.append(platform.runs[0] | {"dag_run_id": f"manual__{VALUES[-1]}"})
+    found = content(Collectors(platform.live(gate())))
+    assert len(found["runs"]) == 2 and f"log {TRANSFORM}" in " ".join(found)
+    assert "[removed:" in repr(found["stream"]) and repr(found).count("[removed:") > 5
+    assert value not in repr(found) and VALUES[-1] not in repr(found)
+    assert value in repr(content(Collectors(platform.live(gate()), clean=str)))

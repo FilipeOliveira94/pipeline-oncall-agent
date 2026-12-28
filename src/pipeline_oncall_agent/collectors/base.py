@@ -8,10 +8,11 @@ because a cut before the cleaning could leave half of a value that is not recogn
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import islice
-from typing import Protocol
+from typing import Any, Protocol
 
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result
 from pipeline_oncall_agent.collectors.logs import pick, read_line
+from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
 
 # A longer line is cut here, before the cleaning. Its last part is then dropped, because
@@ -21,10 +22,8 @@ _DROPPED_AT_A_CUT = 1_000
 _LONGEST_TIME = 40
 
 
-def clean(text: str) -> str:
-    """The place of the redaction (POA-10). It changes nothing yet, so nothing that comes
-    out of here may reach a model before that issue is done."""
-    return text
+class HoldsAValue(LookupError):
+    """An id or a link has something in it that may not be shown."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,13 +59,15 @@ class Backend(Protocol):
 
 class Collectors:
     """What the agent and the recorder call. A new collector is a method here, and builds
-    its result with ``_result``."""
+    its result with ``_result``. ``clean`` is only another one in tests.
+
+    An id or a link is checked and never changed, because a changed one leads nowhere."""
 
     def __init__(
         self,
         backend: Backend,
         limits: Limits | None = None,
-        clean: Callable[[str], str] = clean,
+        clean: Callable[[str], str] = redact,
     ) -> None:
         self._backend = backend
         self._limits = limits or Limits()
@@ -87,10 +88,14 @@ class Collectors:
     def read_log(self, source: TaskSource | ServiceSource, search: str | None = None) -> LogResult:
         """The failure lines, the first error, the end, and the lines with ``search``."""
         found = self._backend.lines(source)
+        notes = self._clean_notes(found)
         if found.missing:
-            return LogResult((), (), None, (), found.notes, missing=found.missing)
+            return LogResult((), (), None, (), notes, missing=self._clean(found.missing))
         lines = self._clean_lines(found.items)
-        return pick(lines, search, self._limits, found.notes, self._clean)
+        try:
+            return pick(lines, search, self._limits, notes, self._clean)
+        except HoldsAValue as error:
+            return LogResult((), (), None, (), notes, missing=str(error))
 
     def log_lines(self, source: TaskSource | ServiceSource) -> Iterator[LogLine]:
         """Every line of a log, clean, and shortened only when it is longer than ``MAX_LINE``.
@@ -100,11 +105,23 @@ class Collectors:
         """
         found = self._backend.lines(source)
         if found.missing:
-            raise LookupError(found.missing)
+            raise LookupError(self._clean(found.missing))
         return self._clean_lines(found.items)
 
+    def _clean_notes(self, found: Found[Any]) -> tuple[str, ...]:
+        return tuple(self._clean(note) for note in found.notes)
+
     def _clean_lines(self, raw: Iterable[RawLine]) -> Iterator[LogLine]:
+        # The lines of a file differ only in their number, so its name is checked once.
+        checked: set[str] = set()
         for line in raw:
+            for name in (line.id, line.link):
+                file = name.rstrip("0123456789")
+                if file.endswith(":") and file in checked:
+                    continue
+                if self._clean(name) != name:
+                    raise HoldsAValue("the name of this log holds a value that may not be shown")
+                checked.add(file)
             time, text = read_line(line.text)
             cut = len(text) > MAX_LINE
             text = self._clean(text[:MAX_LINE])
@@ -115,9 +132,12 @@ class Collectors:
 
     def _result(self, found: Found[Record]) -> Result:
         items: list[Record] = []
-        left_out = [*found.notes]
-        room, cut = self._limits.characters, 0
+        left_out = [*self._clean_notes(found)]
+        room, cut, unnamed = self._limits.characters, 0, 0
         for raw in islice(found.items, self._limits.records):
+            if (self._clean(raw.id), self._clean(raw.link)) != (raw.id, raw.link):
+                unnamed += 1
+                continue
             fields, longer = self._clean_fields(raw.fields)
             size = len(raw.id) + len(str(fields))
             if size > room:
@@ -132,7 +152,10 @@ class Collectors:
             left_out.append(f"{more:,} of {found.total:,} records are not shown")
         if cut:
             left_out.append(f"{cut:,} texts are cut at {self._limits.text:,} characters")
-        return Result(tuple(items), tuple(left_out), found.missing)
+        if unnamed:
+            left_out.append(f"{unnamed:,} records have a value in the id that may not be shown")
+        missing = found.missing and self._clean(found.missing)
+        return Result(tuple(items), tuple(left_out), missing)
 
     def _clean_fields(self, fields: Mapping[str, object]) -> tuple[dict[str, object], int]:
         """Every text in the record, also inside lists and records, clean and then cut.

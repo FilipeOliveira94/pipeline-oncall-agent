@@ -35,6 +35,177 @@ With the plan of POA-9, of 2026-12-27:
 - **Both backends give the same fields.** A start of a service is only its source, without the line count that a recording has, because counting live would mean reading every file.
 - **The live side is tested against stand-ins** (`tests/platform_standin.py`), filled from the recorded incidents, so both backends have to give the same content. POA-14 has the checks for the real stack.
 
+With the plan of POA-10, of 2026-12-27:
+
+- **A quoted text is taken out unless it is known to be a name,** such as a table, a type, a date or a path. Spark, Trino, dbt and PostgreSQL quote row values, so a list of bad words would keep falling behind. The price is that a harmless quoted word is sometimes lost.
+- **The marker says the kind and stands in place:** `[removed:cpf]`.
+- **An id or a link is checked, never changed,** because a changed one leads nowhere. A record or log whose id holds a value is not shown, and the result says so.
+- **Secrets have a fixed finish line:** the numbered list below, instead of every form a review can think of. After a name that holds a secret, the rest of the field goes, because a password can have any character. Rules for single wordings took ordinary text with them, such as Spark's error codes.
+
+## What the redaction does not catch
+
+**Accepted by Filipe on 2026-12-27 only while all the data is synthetic.** Before a log with real personal data goes through the agent, these limits have to be decided again: the rules in `collectors/redact.py` are not enough on their own.
+
+In each case the model, the trace and the recording get the value as it was, without a marker.
+
+| Not caught | Example |
+| --- | --- |
+| A person's name without quotes, a known label or a row dump | `RuntimeException: <name>`, `operator <name> called` |
+| A name written like an identifier | `'maria_souza'` |
+| A login name after `user`, kept because a refused login needs it. The same for one quoted word after `table`, `column`, `host` and the like | `authentication failed for user "odp"` |
+| A password in other words | `used hunter2 to log in` |
+| One coordinate without a label, or a pair with 1 or 2 decimals | `-23.55, -46.63` |
+| A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
+| An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
+| The rest of a quoted value after a line break in a plain-text log | the second line of a note |
+
+The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
+
+| Not caught | Why |
+| --- | --- |
+| A date on its own, so also a birth date without a label (`born 1987-05-23`) | Most dates in a log are partitions and run dates, which a diagnosis needs |
+| A name in a file name or path (`/data/maria_souza.csv`), or alone in a `message`, `error` or `detail` field (`{"error": "Maria Souza"}`) | A path names the table, and such a field holds the error itself |
+| A quoted value with a word stuck to its front (`got'Maria Souza'`) | It looks like an apostrophe |
+| A landline without its area code (`3234-5678`) or without brackets (`99 3234 5678`, `99-3234-5678`), and a mobile number in an odd grouping (`91234 5678`) | It looks like a range or two counts |
+| A CNPJ of 14 digits without punctuation, unless `cnpj=` or `cnpj:` stands before it | It looks like a date and time |
+| A label in another spelling (`fullName=Maria Souza`, `<full_name>`, `full_name%3D`) | The platform writes its column names as they are |
+| A name after a column name with only a space or a word between them (`full_name Maria Souza`, `offender_name is Maria Souza`) | Most words after a column name in an error are not values, as in `full_name cannot be resolved` |
+| A name in a table that a tool prints (`full_name \| Maria Souza`, `\| Maria Souza \|`) | Table and column names stand in the same place |
+| A business key in lower case or without its hyphen (`stf-0000123`, `STF_0000123`) | File names, run ids and Spark's error codes look the same |
+| A coordinate in degrees and minutes | The platform does not write any |
+| A CPF with only spaces and no `cpf` before it (`111 444 777 35`) | It looks like a row of counts |
+| A CPF or mobile number of 11 digits beside a word such as `bytes` or `rows` (`line 11144477735`) | It looks like a count |
+
+## Secrets that the platform's tools print
+
+Filipe approved lines 01 to 74 on 2026-12-27. Line 75 came later, from a real run. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
+
+- **A form that is not here** is not an accepted limit. It goes to [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48), which has to be closed or decided by Filipe before the agent first reads live logs.
+- **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`.
+- `business_key`, `PASS=318`, `session.timeout.ms` and the like are no secrets and stay. The last part of a name decides.
+
+The letter says where the form comes from. **S:** the tool's source or manual, read on 2026-12-27: S1 Spark 3.5.1, S2 Trino, S3 Kafka 3.9.0, S4 MinIO, S5 Airflow 3.4.0, S6 PostgreSQL 16. **P:** the platform's own settings and code, in the usual `name=value` form. **G:** a general form of the tool or a client library, not seen in a source or a real log.
+
+**Spark**
+
+```text
+01 P  spark.hadoop.fs.s3a.secret.key=X
+02 P  spark.hadoop.fs.s3a.access.key=X
+03 P  spark.sql.catalog.local.jdbc.password=X
+04 S1 Adding default property: spark.sql.catalog.local.jdbc.password=X
+05 S1   (spark.hadoop.fs.s3a.secret.key,X)
+06 P  --conf spark.hadoop.fs.s3a.secret.key=X --conf x=1
+07 G  Map(url -> jdbc:x, password -> X, user -> odp)
+08 G  OPTIONS (url 'jdbc:x', password 'X')
+09 G  OPTIONS (password "X")
+10 G  jdbc:postgresql://pg:5432/odp?user=odp&password=X&ssl=true
+11 G  com.amazonaws.services.s3.model.AmazonS3Exception: x, Authorization: AWS4-HMAC-SHA256 Credential=X/20261220/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=X
+12 G  ('spark.hadoop.fs.s3a.secret.key', 'X')
+```
+
+**Trino**
+
+```text
+13 S2 s3.aws-secret-key        null        X        The secret key
+14 S2 s3.aws-access-key        null        X
+15 S2 iceberg.jdbc-catalog.connection-password        null        X
+16 S2 internal-communication.shared-secret  ----  X
+17 P  s3.aws-secret-key=X
+18 G  CREATE CATALOG x USING iceberg WITH ("iceberg.jdbc-catalog.connection-password" = 'X')
+19 G  Authorization: Basic X
+20 G  {'X-Trino-User': 'odp', 'Authorization': 'Basic X'}
+```
+
+**dbt**
+
+```text
+21 G    password: X
+22 G  {'type': 'trino', 'password': 'X', 'host': 'trino'}
+23 P  DBT_ENV_SECRET_TRINO_PASSWORD=X
+24 G  trino://odp:X@trino:8443/iceberg
+```
+
+**PostgreSQL**
+
+```text
+25 G  LOG:  statement: ALTER ROLE odp WITH LOGIN PASSWORD 'X'
+26 S6 STATEMENT:  CREATE ROLE odp LOGIN PASSWORD 'X' NOSUPERUSER;
+27 G  ALTER ROLE "odp" ENCRYPTED PASSWORD 'X'
+28 G  CREATE USER MAPPING FOR odp SERVER x OPTIONS (user 'odp', password 'X')
+29 G  host=postgres port=5432 user=odp password=X dbname=odp
+30 G  connection to "host=postgres password='X' dbname=odp" failed
+31 G  postgresql://odp:X@postgres:5432/odp
+32 G  + PGPASSWORD=X psql -h postgres
+```
+
+**Airflow**
+
+```text
+33 P  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:X@postgres/airflow
+34 P  AIRFLOW__CORE__FERNET_KEY=X
+35 P  AIRFLOW__API_AUTH__JWT_SECRET: X
+36 P  AIRFLOW_CONN_MINIO_LOGS='{"conn_type":"aws","login":"odp","password":"X","extra":{"region_name":"x"}}'
+37 P  AIRFLOW_CONN_X=postgres://odp:X@postgres:5432/odp
+38 S5 Simple auth manager | Password for user 'admin': X
+39 S5 {"event": "Password for user 'admin': X", "level": "info"}
+40 G  Connection(conn_id='x', login='odp', password='X', port=1)
+41 G  {"event": "x", "password": "X", "level": "info"}
+42 G  {\"login\": \"odp\", \"password\": \"X\"}
+43 G  ('password', 'X')
+44 G  Running command: ['bash', '-c', 'x --password X --y']
+45 G  Authorization: Bearer X
+46 G  {'Authorization': 'Bearer X'}
+47 G  Cookie: session=X; path=/
+48 G  Command '['x', '--password', 'X', '--y']' returned non-zero exit status 1.
+49 G  {'aws_access_key_id': 'X', 'aws_secret_access_key': 'X'}
+50 G  client(aws_access_key_id='X', aws_secret_access_key='X')
+```
+
+**MinIO**
+
+```text
+51 S4    RootPass: X
+52 S4    RootUser: odp    RootPass: X
+53 S4 $ mc alias set 'odp' 'http://172.18.0.3:9000' 'odp' 'X'
+54 P  MINIO_ROOT_PASSWORD=X
+55 P  MINIO_ROOT_PASSWORD: X
+56 G  http://minio:9000/odp-raw/x?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=X%2F20261220&X-Amz-Date=20261220T000000Z&X-Amz-Signature=X
+57 G  http://minio:9000/odp-raw/x?AWSAccessKeyId=X&Signature=X&Expires=1766209392
+58 G  X-Amz-Security-Token=X
+59 G  <AWSAccessKeyId>X</AWSAccessKeyId>
+60 G  AWS_ACCESS_KEY_ID=X
+61 G  AWS_SECRET_ACCESS_KEY=X
+62 G  MINIO_ACCESS_KEY=X
+63 G  MINIO_SECRET_KEY=X
+```
+
+**Kafka**
+
+```text
+64 S3 	ssl.keystore.password = X
+65 S3 	ssl.key.password = X
+66 S3 	ssl.keystore.key = X
+67 G  sasl.jaas.config = org.apache.kafka.common.security.plain.PlainLoginModule required username="odp" password="X";
+68 S3 	sasl.oauthbearer.client.credentials.client.secret = X
+69 P  {"connector.class":"x","database.password":"X","database.dbname":"odp"}
+70 G     database.password = X
+```
+
+**Python code**
+
+```text
+71 G  auth=('odp', 'X')
+72 G  auth=HTTPBasicAuth('odp', 'X')
+73 G  BasicAuthentication('odp', 'X')
+74 P  Bearer X
+```
+
+**Seen in a real run** of the platform on 2026-12-27, in the log of its Trino container:
+
+```text
+75 S2 s3.aws-access-key                                                ----              X
+```
+
 ## Reports
 
 None yet.
