@@ -102,7 +102,7 @@ The agent can find every table on the list. The manifest names them and links Si
 
 ### The 24 scenarios
 
-Two of each kind of failure and four healthy runs. A draw put one of each pair and two healthy runs aside, with 4 of the 7 hard failures among them. "Hard" means that we expect `indirect`.
+Two of each kind of failure and four healthy runs. A draw put one of each pair and two healthy runs aside, with 4 of what were then 7 hard failures among them. "Hard" means that we expect `indirect`.
 
 | Scenario | What happens | Cause | Expected |
 | --- | --- | --- | --- |

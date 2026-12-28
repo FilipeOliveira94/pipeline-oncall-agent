@@ -99,6 +99,14 @@ def test_a_start_that_stops_halfway_undoes_itself(incidents: Incidents, number: 
     assert not list(incidents.saved.iterdir())
 
 
+def test_what_was_started_is_undone_without_its_entry(incidents: Incidents) -> None:
+    before = dict(incidents.store)
+    assert outcome(incidents, "start", f"{PUBLIC}01")[0] is True
+    (incidents.places.public / f"{PUBLIC}01.json").write_text("{")
+    assert outcome(incidents, "undo", f"{PUBLIC}01") == (True, f"{PUBLIC}01: ok")
+    assert dict(incidents.store) == before
+
+
 def test_a_planted_defect_is_checked_and_not_made(incidents: Incidents) -> None:
     planted = entry(2, PARAMETERS[2]).model_copy(update={"origin": "planted"})
     write(incidents.places.public, planted)
