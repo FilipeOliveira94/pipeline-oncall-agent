@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from evals.catalogue import load_entry
 from evals.produce.incident import Incidents, outcome
+from evals.produce.lab import Lab
 from evals.produce.stack import LandingObjects, Stack, StackError
 from evals.settings import follows, settings_of
 from evals.split import KeptAside, Places
@@ -63,7 +64,7 @@ def main(
     commands.add_parser("down", help="remove the throwaway stack and its data")
     for action, what in (
         ("start", "make the failure of an incident"),
-        ("check", "whether the failure is in place"),
+        ("check", "whether the failure is in place, and its run ended as the entry says"),
         ("undo", "put back what the start changed"),
     ):
         commands.add_parser(action, help=what).add_argument("incident")
@@ -72,7 +73,7 @@ def main(
     if args.command == "ready":
         return 0 if ready(places) else 1
     stack = stack or Stack()
-    incidents = incidents or Incidents(LandingObjects(stack), places)
+    incidents = incidents or Incidents(LandingObjects(stack), places, lab=Lab(stack))
     if args.command in ("start", "check", "undo"):
         ok, line = outcome(incidents, args.command, args.incident)
         print(line)

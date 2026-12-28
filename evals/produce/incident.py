@@ -12,10 +12,22 @@ import shutil
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from evals.catalogue import Entry, load_entry
-from evals.produce.files import FAULTS, SUCCESS, Fault, FaultError, Objects, Store
+from evals.produce import files
+from evals.produce.batch import (
+    STEP_FAULTS,
+    Note,
+    StepFault,
+    carry_out,
+    confirm,
+    prepare,
+    put_back,
+)
+from evals.produce.files import SUCCESS, Fault, FaultError, Objects, Store
+from evals.produce.lab import Lab
 from evals.produce.stack import StackError
 from evals.settings import CONTRACT, TELLING
 from evals.split import KeptAside, Places
@@ -23,6 +35,8 @@ from pipeline_oncall_agent.schema import FormatError, check_incident_id, parse, 
 
 NOT_YET = "kept-aside incidents are refused until the scripts have all 20 failures"
 SAVED = Path.home() / ".local/share/pipeline-oncall-agent/changes"
+FAULTS: dict[int, Fault | StepFault] = {**files.FAULTS, **STEP_FAULTS}
+NOTE = "note.json"  # Only a failure of a batch step has one.
 
 
 class Refused(RuntimeError):
@@ -33,8 +47,9 @@ class Refused(RuntimeError):
 class Incidents:
     store: Store
     places: Places  # No default: a test that forgot it would read the private folder.
-    faults: Mapping[int, Fault] = field(default_factory=lambda: FAULTS)
+    faults: Mapping[int, Fault | StepFault] = field(default_factory=lambda: FAULTS)
     saved: Path = SAVED
+    lab: Lab | None = None  # For the failures of the batch steps.
 
     @property
     def private_saved(self) -> Path:
@@ -56,12 +71,20 @@ class Incidents:
         entry, fault, saved = self._open(incident_id)
         if any(any(one.glob("INC-????")) for one in (self.saved, self.private_saved)):
             raise FaultError("a failure is in place already; undo it first")
-        changes = fault.change(entry, self.store)
-        _refuse_telling(changes)
-        self._save(saved, changes)
+        if isinstance(fault, StepFault):
+            # The new text of a file is from the settings, which have no telling word.
+            note, changes = prepare(fault, entry, self._lab)
+            self._save(saved, self._lab.files, changes, note)
+        else:
+            changes = fault.change(entry, self.store)
+            _refuse_telling(changes)
+            self._save(saved, self.store, changes)
         try:
-            self.store.write(changes)
-            fault.check(entry, self.store, dt.datetime.now(dt.UTC))
+            if isinstance(fault, StepFault):
+                carry_out(fault, entry, self._lab, note, changes, partial(_keep, saved))
+            else:
+                self.store.write(changes)
+                fault.check(entry, self.store, dt.datetime.now(dt.UTC))
         except BaseException:
             self._restore(saved)
             raise
@@ -70,13 +93,22 @@ class Incidents:
         entry, fault, saved = self._open(incident_id)
         if not saved.is_dir():
             raise FaultError("the failure was not started")
-        fault.check(entry, self.store, dt.datetime.now(dt.UTC))
+        if isinstance(fault, StepFault):
+            confirm(fault, entry, self._lab, json.loads((saved / NOTE).read_text()))
+        else:
+            fault.check(entry, self.store, dt.datetime.now(dt.UTC))
 
     def undo(self, incident_id: str) -> None:
         saved = self._folder(incident_id)
         if not saved.is_dir():
             raise FaultError("the failure was not started")
         self._restore(saved)
+
+    @property
+    def _lab(self) -> Lab:
+        if self.lab is None:
+            raise FaultError("this failure needs the whole stack")
+        return self.lab
 
     def forget(self) -> None:
         """After the stack is gone: there is nothing left to put back."""
@@ -86,7 +118,7 @@ class Incidents:
     def _folder(self, incident_id: str) -> Path:
         return (self.private_saved if self.is_hidden(incident_id) else self.saved) / incident_id
 
-    def _open(self, incident_id: str) -> tuple[Entry, Fault, Path]:
+    def _open(self, incident_id: str) -> tuple[Entry, Fault | StepFault, Path]:
         saved = self._folder(incident_id)
         hidden = saved.parent == self.private_saved
         folder = self.places.hidden if hidden else self.places.public
@@ -95,9 +127,9 @@ class Incidents:
             raise FaultError("there is no script for this incident yet, or it needs none")
         return entry, self.faults[entry.scenario], saved
 
-    def _save(self, saved: Path, changes: Objects) -> None:
+    def _save(self, saved: Path, store: Store, changes: Objects, note: Note | None = None) -> None:
         """What was there before. The folder gets its name when it is complete."""
-        before = self._now(changes)
+        before = _now(store, changes)
         partial = saved.with_name(f"{saved.name}.partial")
         shutil.rmtree(partial, ignore_errors=True)  # Its start wrote nothing to the bucket.
         partial.mkdir(parents=True, mode=0o700)
@@ -106,24 +138,38 @@ class Incidents:
                 (partial / str(number)).write_bytes(content)
         hashes = {key: _hash(content) for key, content in before.items()}
         (partial / "objects.json").write_text(json.dumps(hashes))
+        if note is not None:
+            _keep(partial, note)
         partial.rename(saved)
 
     def _restore(self, saved: Path) -> None:
+        store = self.store
+        if (saved / NOTE).is_file():
+            note, store = json.loads((saved / NOTE).read_text()), self._lab.files
+            put_back(self.faults[note["scenario"]], self._lab, note)
         hashes: dict[str, str | None] = json.loads((saved / "objects.json").read_text())
         before: Objects = {
             key: (saved / str(number)).read_bytes() if digest else None
             for number, (key, digest) in enumerate(hashes.items())
         }
         # In the opposite order, so an added version loses its _SUCCESS first.
-        self.store.write(dict(reversed(before.items())))
-        if {key: _hash(content) for key, content in self._now(before).items()} != hashes:
+        store.write(dict(reversed(before.items())))
+        if {key: _hash(content) for key, content in _now(store, before).items()} != hashes:
             raise FaultError("an object is not as it was before; the saved copy was kept")
         shutil.rmtree(saved)
 
-    def _now(self, keys: Iterable[str]) -> Objects:
-        keys = list(keys)
-        found = self.store.read(os.path.commonprefix(keys)) if keys else {}
-        return {key: found.get(key) for key in keys}
+
+def _now(store: Store, keys: Iterable[str]) -> Objects:
+    keys = list(keys)
+    found = store.read(os.path.commonprefix(keys)) if keys else {}
+    return {key: found.get(key) for key in keys}
+
+
+def _keep(saved: Path, note: Note) -> None:
+    """In one step, so a killed start leaves the old note or the new one."""
+    new = saved / f"{NOTE}.new"
+    new.write_text(json.dumps(note))
+    new.replace(saved / NOTE)
 
 
 def _hash(content: bytes | None) -> str | None:
