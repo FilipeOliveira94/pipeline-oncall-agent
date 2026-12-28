@@ -21,14 +21,9 @@ from pipeline_oncall_agent.schema import FormatError
 
 ONE = "INC-0001"
 KINDS = (
-    "step_runs",
-    "dataset_runs",
-    "extract_coverage",
-    "telemetry_landing",
-    "telemetry_offsets",
-    "manifest_nodes",
-    "finding_counts",
-)
+    "step_runs", "dataset_runs", "extract_coverage", "telemetry_landing", "telemetry_offsets",
+    "manifest_nodes", "finding_counts",
+)  # fmt: skip
 PATROLS = "silver.bioguardia_ops__patrols"
 COVERAGE = "bioguardia_operations.mart_bioguardia_patrol_coverage"
 
@@ -303,10 +298,7 @@ def test_what_was_asked_for_and_is_not_there_is_missing() -> None:
 @pytest.mark.parametrize(
     ("ask", "message"),
     [
-        (
-            lambda c: c.list_runs(state="broken"),
-            "state: is one of failed, queued, running, success",
-        ),
+        (lambda c: c.list_runs(state="bad"), "state: is one of failed, queued, running, success"),
         (lambda c: c.step_runs(status="success"), "status: is one of failed, ran, skipped"),
         (lambda c: c.dataset_runs(status="skipped"), "status: is one of failed, ran"),
         (lambda c: c.dataset_runs(layer="Gold"), "layer: is one of bronze, gold, silver"),
@@ -390,6 +382,8 @@ def test_the_redaction_changes_no_id_name_code_count_or_date(root: Path, way: st
         "no row for ‘{} select * from staff’",
         "the value {} select * from of the type STRING",
         "Map(full_name -> {} SELECT a, b FROM staff WHERE a = '1')",
+        "error=\"name=Maria SilvaSELECT a, b FROM staff\": '{}'",
+        f"msg=\"select a, '{'x' * 6000}{{}}' from t\"",  # noqa: S608
     ],
 )
 def test_no_planted_value_is_in_an_error(root: Path, value: str, error: str) -> None:

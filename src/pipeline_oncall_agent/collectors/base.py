@@ -37,6 +37,7 @@ from pipeline_oncall_agent.schema import Strict
 MAX_LINE = 100_000
 _DROPPED_AT_A_CUT = 1_000
 _LONGEST_TIME = 40
+_MOST_ROUNDS = 6
 
 
 class HoldsAValue(LookupError):
@@ -411,12 +412,17 @@ class Collectors:
 
     def _clean_text(self, text: str) -> str:
         """Clean and without SQL. Either step can take what the other one needs to find a value
-        or a statement, so both see the whole text, and what both would show is kept."""
-        clean, cut = self._clean(text), without_sql(text)
-        if cut == text:
-            return without_sql(clean)
-        both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
-        return without_sql(self._clean(f"{both}{NOT_SHOWN}"))
+        or a statement, so both see the whole text, and what both would show is kept. Until
+        nothing changes, because a recording is cleaned when it is written and when it is read."""
+        for _ in range(_MOST_ROUNDS):
+            clean, cut = self._clean(text), without_sql(text)
+            if cut != text:
+                both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
+                clean = self._clean(f"{both}{NOT_SHOWN}")
+            if clean == text:
+                return text
+            text = clean
+        return "[removed:value]"
 
     def _clean_fields(
         self, fields: Mapping[str, object], longest: int | None
