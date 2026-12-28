@@ -398,7 +398,7 @@ def test_no_planted_value_is_in_an_error(root: Path, value: str, error: str) -> 
     (item,) = collectors.step_runs().items
     (record,) = collectors.records("step_runs")
     assert value not in repr((item, record)) and "FROM" not in repr((item, record))
-    assert item.fields["error_message"].startswith("dbt build failed for mart_x: ")
+    assert item.fields["error_message"].startswith(message[:33])
     (again,) = write(root, "step_runs", record.fields).records("step_runs")
     assert again.fields == record.fields == item.fields
 

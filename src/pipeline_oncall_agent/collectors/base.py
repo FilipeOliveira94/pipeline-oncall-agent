@@ -414,9 +414,9 @@ class Collectors:
         or a statement, so both see the whole text, and what both would show is kept."""
         clean, cut = self._clean(text), without_sql(text)
         if cut == text:
-            return clean
+            return without_sql(clean)
         both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
-        return self._clean(f"{both}{NOT_SHOWN}")
+        return without_sql(self._clean(f"{both}{NOT_SHOWN}"))
 
     def _clean_fields(
         self, fields: Mapping[str, object], longest: int | None
