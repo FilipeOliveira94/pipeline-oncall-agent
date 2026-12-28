@@ -45,6 +45,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-42](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/42) | One command gives every entry the contract's settings, unseen | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-39](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/39) | Answer instructions | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48) | Secret forms outside the list | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
+| [POA-53](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/53) | Two defects in the cleaning of a log line | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
 
