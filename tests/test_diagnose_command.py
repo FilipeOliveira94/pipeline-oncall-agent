@@ -114,7 +114,7 @@ def leave(monkeypatch, usd: str) -> None:
 
 
 def test_the_spending_limit_half_way_keeps_what_was_paid_for(diagnose, monkeypatch) -> None:
-    leave(monkeypatch, "0.24")
+    leave(monkeypatch, "0.30")
     model = Model(LOOK, again=True)
     code, text, [file] = diagnose(model)
     assert code == 1 and model.requests

@@ -3,6 +3,7 @@
 The conversation only grows. Current models refuse one whose earlier part has changed.
 """
 
+import datetime as dt
 import json
 from typing import Any
 
@@ -68,7 +69,10 @@ def diagnose(question: str, gate: Gate, draft: Draft) -> Ended:
 def investigate(question: str, collectors: Collectors, draft: Draft) -> Ended:
     """Errors of the model client go through: the caller has the draft and records them."""
     toolbox = Toolbox(collectors)
-    messages: list[dict[str, Any]] = [{"role": "user", "content": clean(question)}]
+    # Not in the prompt, which is the same for every incident. "Is it late?" depends on it.
+    now = f"{collectors.now().astimezone(dt.UTC):%Y-%m-%dT%H:%M:%SZ}"
+    asked = f"{clean(question)}\n\nThe evidence is from {now}. Take that as now."
+    messages: list[dict[str, Any]] = [{"role": "user", "content": asked}]
     reminded = unmatched = False
     while len(draft.requests) < MAX_REQUESTS:
         message = draft.ask(messages)

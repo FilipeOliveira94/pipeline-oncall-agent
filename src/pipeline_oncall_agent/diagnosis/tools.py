@@ -7,23 +7,30 @@ the gate. A result is JSON, so text of a log cannot look like anything but a val
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, Field
 
-from pipeline_oncall_agent.collectors.base import Collectors
+from pipeline_oncall_agent.collectors.base import BadQuestion, Collectors
 from pipeline_oncall_agent.collectors.errors import SourceError
 from pipeline_oncall_agent.collectors.items import LogResult, Record, Result
-from pipeline_oncall_agent.evidence import Count, RunState, ServiceSource, TaskSource
+from pipeline_oncall_agent.evidence import Count, Layer, RunState, ServiceSource, TaskSource
 from pipeline_oncall_agent.gate import Refused
-from pipeline_oncall_agent.schema import FormatError, Name, Strict, Text, parse
+from pipeline_oncall_agent.schema import FormatError, Name, Strict, TableName, parse
 
 # Anything else that goes wrong in a tool: its text could quote a login or a row value.
 FAILED = "this tool failed, and its error is not shown"
 
+# Null leaves a filter out. A request to Haiku 5.5 may have 16 parameters that can be null, so
+# `search` is empty instead.
 Search = Annotated[
-    Text | None,
-    Field(description="Also show the lines with this text. Plain text, not a pattern."),
+    str,
+    Field(description="Also show the lines with this text, which is no pattern. Empty for none."),
+]
+RunId = Annotated[Name | None, Field(description="The id of an Airflow run. Null for all runs.")]
+Before = Annotated[
+    AwareDatetime | None,
+    Field(description="Only rows from before this time. Null for the newest."),
 ]
 
 
@@ -55,6 +62,35 @@ class ReadServiceLog(Strict):
     search: Search
 
 
+class StepRuns(Strict):
+    run_id: RunId
+    status: Literal["ran", "skipped", "failed"] | None
+
+
+class DatasetRuns(Strict):
+    run_id: RunId
+    layer: Layer | None
+    status: Literal["ran", "failed"] | None
+    dataset: Name | None
+
+
+class MissingDates(Strict):
+    source_id: Name | None
+
+
+class Stream(Strict):
+    dataset: Name | None
+    before: Before
+
+
+class Lineage(Strict):
+    table: Annotated[TableName, Field(description="<schema>.<table>, as in Trino.")]
+
+
+class FindingCounts(Strict):
+    table: Annotated[Name | None, Field(description="<source>.<dataset>. Null for all.")]
+
+
 @dataclass(frozen=True, slots=True)
 class Tool:
     description: str
@@ -82,7 +118,7 @@ EVIDENCE_TOOLS: Mapping[str, Tool] = {
         f"{_LOG} For one attempt of a task.",
         ReadTaskLog,
         lambda collectors, a: collectors.read_log(
-            TaskSource(kind="task", **a.model_dump(exclude={"search"})), a.search
+            TaskSource(kind="task", **a.model_dump(exclude={"search"})), a.search.strip() or None
         ),
     ),
     "service_logs": Tool(
@@ -94,8 +130,54 @@ EVIDENCE_TOOLS: Mapping[str, Tool] = {
         f"{_LOG} For one start of a service.",
         ReadServiceLog,
         lambda collectors, a: collectors.read_log(
-            ServiceSource(kind="service", service=a.service, started_at=a.started_at), a.search
+            ServiceSource(kind="service", **a.model_dump(exclude={"search"})),
+            a.search.strip() or None,
         ),
+    ),
+    "step_runs": Tool(
+        "Each attempt of each step (Bronze, Silver, dbt build), newest first, with the error of a "
+        "failed one.",
+        StepRuns,
+        lambda collectors, a: collectors.step_runs(a.run_id, a.status),
+    ),
+    "dataset_runs": Tool(
+        "What each run did to each table, failed ones first: rows read and written, and the rows "
+        "the table has. A null count is not known.",
+        DatasetRuns,
+        lambda collectors, a: collectors.dataset_runs(a.run_id, a.layer, a.status, a.dataset),
+    ),
+    "missing_dates": Tool(
+        "The newest landing of each dataset from the sources, and each landing with a gap after "
+        "it. `missing_after` is the gap: windows of time that ended and did not land. When a "
+        "landing is due is not known, and a day that a manual run filled can still show as "
+        "missing.",
+        MissingDates,
+        lambda collectors, a: collectors.missing_dates(a.source_id),
+    ),
+    "stream_landing": Tool(
+        "What the telemetry stream wrote in each hour. `missing_after` is a gap: hours without a "
+        "row. Gaps are looked for only between the rows of this result and up to its end, so when "
+        "`left_out` names more rows, ask again with `before`.",
+        Stream,
+        lambda collectors, a: collectors.stream_landing(a.dataset, a.before),
+    ),
+    "stream_offsets": Tool(
+        "How far the telemetry consumer was behind Kafka, by dataset and partition. A null lag "
+        "was not measured.",
+        Stream,
+        lambda collectors, a: collectors.stream_offsets(a.dataset, a.before),
+    ),
+    "lineage": Tool(
+        "What a table reads and what reads it, at any distance, from the dbt manifest. `distance` "
+        "is the number of steps.",
+        Lineage,
+        lambda collectors, a: collectors.lineage(a.table),
+    ),
+    "finding_counts": Tool(
+        "How many findings of the data checks the last good Gold build had, by check, reason, "
+        "table and date. Never which records.",
+        FindingCounts,
+        lambda collectors, a: collectors.finding_counts(a.table),
     ),
 }
 
@@ -138,7 +220,7 @@ class Toolbox:
             asked = parse(tool.arguments, json.dumps(arguments), name)
             result = tool.ask(self._collectors, asked)
             shown, text = _shown(result)
-        except (FormatError, Refused, SourceError) as error:
+        except (BadQuestion, FormatError, Refused, SourceError) as error:
             # Our own: they say what is wrong and quote nothing.
             return str(error), True
         except Exception:

@@ -50,7 +50,7 @@ READ_LOG = (
         "run_id": RUN,
         "task_id": "dbt_build",
         "try_number": 1,
-        "search": None,
+        "search": "",
     },
 )
 

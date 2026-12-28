@@ -3,6 +3,7 @@
 import json
 import random
 import re
+from decimal import Decimal
 
 import httpx2
 import pytest
@@ -134,7 +135,8 @@ def test_a_refusal_of_the_model_ends_as_safety(ask) -> None:
 
 
 def test_the_spending_limit_goes_through_and_nothing_is_sent(ask, monkeypatch) -> None:
-    left = limits.STAGE_LIMITS_USD | {limits.Stage.DRY: limits.STAGE_LIMITS_USD["dry"] / 25}
+    # One request reserves about 0.21 USD and costs 0.003.
+    left = limits.STAGE_LIMITS_USD | {limits.Stage.DRY: Decimal("0.25")}
     monkeypatch.setattr(spending, "STAGE_LIMITS_USD", left)
     model = Model(calls(LIST_RUNS, stop="tool_use"), again=True)
     with pytest.raises(SpendingLimit, match="the dry stage"):
@@ -219,6 +221,15 @@ def test_a_model_that_obeys_the_order_needs_evidence_too(ask) -> None:
     found = ask(model, ORDER)
     assert (found.ended, found.answer) == (Ended.LIMIT, None)
     assert found.refusals("form") == MAX_REQUESTS - 1
+
+
+def test_the_model_knows_the_moment_of_the_evidence(ask) -> None:
+    """Beside the question and not in the prompt, whose hash a run records once for all."""
+    model = Model(calls(("answer", UNKNOWN)))
+    ask(model)
+    [first] = model.bodies[0]["messages"]
+    assert first["content"].startswith(QUESTION)
+    assert "2026-12-20T09:00:00Z" in first["content"]
 
 
 def test_the_prompt_says_what_the_loop_does() -> None:

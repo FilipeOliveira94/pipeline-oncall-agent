@@ -1,10 +1,11 @@
 """The evidence tools: what the API is told about them, and what a call gives."""
 
+import datetime as dt
 import json
 from pathlib import Path
 
 import pytest
-from agent_fixture import READ_LOG, RUN
+from agent_fixture import READ_LOG, RUN, write_incident
 
 from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.recorded import Recorded
@@ -63,7 +64,66 @@ GOOD = {
     "list_runs": ({"dag_id": None, "state": "failed"}, "airflow_runs:2"),
     "run_states": ({"dag_id": "transform_lakehouse", "run_id": RUN}, "airflow_tasks:3"),
     "read_task_log": (READ_LOG[1], "logs/dbt_build-1:4"),
+    "step_runs": ({"run_id": RUN, "status": "failed"}, "step_runs:3"),
+    "dataset_runs": (
+        {"run_id": RUN, "layer": "silver", "status": "ran", "dataset": "patrols"},
+        "dataset_runs:1",
+    ),
+    "missing_dates": ({"source_id": "bioguardia_ops"}, "extract_coverage:1"),
+    "stream_landing": ({"dataset": "readings", "before": None}, "telemetry_landing:1"),
+    "stream_offsets": (
+        {"dataset": "readings", "before": "2026-12-20T07:00:00+00:00"},
+        "telemetry_offsets:1",
+    ),
+    "lineage": (
+        {"table": "bioguardia_operations.mart_bioguardia_patrol_coverage"},
+        "manifest_nodes:3",
+    ),
+    "finding_counts": ({"table": "bioguardia_ops.patrol_track_points"}, "finding_counts:1"),
 }
+
+
+@pytest.mark.parametrize(
+    ("name", "changed"),
+    [
+        ("step_runs", {"run_id": "other"}),
+        ("step_runs", {"status": "skipped"}),
+        ("dataset_runs", {"run_id": "other"}),
+        ("dataset_runs", {"layer": "gold"}),
+        ("dataset_runs", {"status": "failed"}),
+        ("dataset_runs", {"dataset": "other"}),
+        ("missing_dates", {"source_id": "other"}),
+        ("stream_landing", {"dataset": "other"}),
+        ("stream_landing", {"before": "2026-12-20T05:00:00Z"}),
+        ("stream_offsets", {"dataset": "other"}),
+        ("stream_offsets", {"before": "2026-12-20T06:05:00Z"}),
+        ("lineage", {"table": "silver.other"}),
+        ("finding_counts", {"table": "silver.other"}),
+    ],
+)
+def test_each_filter_reaches_the_evidence(toolbox, name, changed) -> None:
+    text, failed = toolbox.run(name, GOOD[name][0] | changed)
+    assert not failed
+    assert json.loads(text)["records"] == [] and json.loads(text)["missing"]
+
+
+def test_a_long_stream_says_that_rows_are_left_out(tmp_path) -> None:
+    """Gaps are only looked for in the rows shown, so the model has to know that there are more."""
+    file = write_incident(tmp_path) / "incidents/INC-0001/evidence/telemetry_landing.jsonl"
+    row = json.loads(file.read_text())
+    start = dt.datetime(2026, 12, 10, tzinfo=dt.UTC)
+    hours = [(start + dt.timedelta(hours=n)).isoformat() for n in range(60) if n != 2]
+    file.write_text("".join(json.dumps(row | {"hour_start": hour}) + "\n" for hour in hours))
+    toolbox = Toolbox(Collectors(Recorded(Gate(tmp_path, "INC-0001"))))
+    whole = {"dataset": "readings", "before": None}
+    text, _ = toolbox.run("stream_landing", whole)
+    shown = json.loads(text)
+    assert "9 of 59 records are not shown" in shown["left_out"]
+    assert not [r for r in shown["records"][1:] if r["missing_after"]]
+    older = shown["records"][-1]["hour_start"]
+    text, _ = toolbox.run("stream_landing", whole | {"before": older})
+    assert [r["missing_after"]["windows"] for r in json.loads(text)["records"] if r["missing_after"]
+            ] == [1]  # fmt: skip
 
 
 def test_each_tool_shows_its_evidence_with_an_id_and_keeps_the_link(toolbox, stream) -> None:
@@ -76,7 +136,7 @@ def test_each_tool_shows_its_evidence_with_an_id_and_keeps_the_link(toolbox, str
         assert "incidents/" not in text
     text, _ = stream.run("service_logs", {"service": "telemetry-bronze"})
     [start] = json.loads(text)["records"]
-    given = {"service": "telemetry-bronze", "started_at": start["started_at"], "search": None}
+    given = {"service": "telemetry-bronze", "started_at": start["started_at"], "search": ""}
     text, failed = stream.run("read_service_log", given)
     assert not failed
     assert json.loads(text)["lines"][0]["id"] in stream.links
@@ -99,7 +159,9 @@ def test_nothing_found_is_said_and_is_no_error(toolbox) -> None:
         ("list_runs", {}, "dag_id: "),
         ("run_states", {"dag_id": "a b", "run_id": "c"}, "dag_id: "),
         ("read_task_log", READ_LOG[1] | {"try_number": -1}, "try_number: "),
-        ("read_service_log", {"service": "x", "started_at": "now", "search": None}, "started_at: "),
+        ("read_service_log", {"service": "x", "started_at": "now", "search": ""}, "started_at: "),
+        ("stream_landing", {"dataset": None, "before": "2026-12-20T05:00:00"}, "before: "),
+        ("lineage", {"table": "a b"}, "table: "),
         ("list_runs", "exploded", "list_runs: "),
         ("rm", {}, "there is no such tool"),
     ],

@@ -58,6 +58,7 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **`pipeline-oncall diagnose` always spends from the $5 of the dry stage.** Development and final runs go through the evaluation, which records what they need.
 - **The conversation only grows.** Sonnet and Opus refuse one whose earlier part has changed, so nothing is shortened or taken out on the way.
 - **The arguments of a tool follow a strict schema and are checked again in code.** They are names, times and a text to search, never a path. A tool's result is JSON inside a tool result, and our own instructions never stand there.
+- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15, POA-16) have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
 - **No tool reads live logs yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
