@@ -13,6 +13,7 @@ from pipeline_oncall_agent.gate import Gate, Refused, Source
 _CHUNK = 1 << 16
 # A longer line is cut, so a log without line breaks does not fill the memory.
 _LONGEST_LINE = 1 << 20
+_LARGEST_TEXT = 1 << 27  # The platform's dbt manifest has a few megabytes.
 _REFUSED = {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"}
 
 
@@ -64,6 +65,17 @@ class Buckets:
             if not page.get("NextContinuationToken"):
                 return sorted(allowed), refused
             more = {"ContinuationToken": page["NextContinuationToken"]}
+
+    def text(self, name: str) -> str | None:
+        """A whole object. None when it is not there."""
+        bucket, key = self._checked(name)
+        answer = self._call(self._client.get_object, Bucket=bucket, Key=key)
+        if answer is None:
+            return None
+        body = self._call(answer["Body"].read, _LARGEST_TEXT + 1)
+        if len(body) > _LARGEST_TEXT:
+            raise SourceError("MinIO: the object is too large to be read whole")
+        return body.decode("utf-8", errors="replace")
 
     def lines(self, name: str) -> Iterator[str] | None:
         """The lines of an object, as they arrive. None when it is not there."""

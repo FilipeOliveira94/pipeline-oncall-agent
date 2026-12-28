@@ -3,16 +3,9 @@
 import datetime as dt
 from collections.abc import Iterator
 
-from pipeline_oncall_agent.collectors.base import Found, RawLine, Where
+from pipeline_oncall_agent.collectors.base import Found, RawLine, Where, found_counts
 from pipeline_oncall_agent.collectors.items import Record, Row
-from pipeline_oncall_agent.collectors.tables import (
-    NO_FINDING,
-    NO_FINDING_TABLE,
-    NO_TABLE,
-    TABLES,
-    in_order,
-    newest_finding_first,
-)
+from pipeline_oncall_agent.collectors.tables import NO_TABLE, TABLES, in_order
 from pipeline_oncall_agent.evidence import (
     AirflowRun,
     AirflowTask,
@@ -20,7 +13,7 @@ from pipeline_oncall_agent.evidence import (
     ServiceSource,
     TaskSource,
 )
-from pipeline_oncall_agent.gate import FINDING_TABLES, Gate
+from pipeline_oncall_agent.gate import Gate
 from pipeline_oncall_agent.schema import Strict
 
 _NEVER = dt.datetime.max.replace(tzinfo=dt.UTC)
@@ -120,12 +113,7 @@ class Recorded:
         return Found(rows, len(rows), (), missing, not_there=not rows)
 
     def findings(self) -> Found[Row]:
-        rows = self._rows("finding_counts")
-        rows.sort(key=lambda row: newest_finding_first(row.data))
-        absent = self.absent_tables()
-        none = set(FINDING_TABLES) <= set(absent)
-        missing = None if rows else NO_FINDING_TABLE if none else NO_FINDING
-        return Found(rows, len(rows), (), missing, absent, not_there=none)
+        return found_counts(self._rows("finding_counts"), self.absent_tables())
 
     def _rows(self, kind: str) -> list[Row]:
         file = f"{self._folder}/{kind}.jsonl"

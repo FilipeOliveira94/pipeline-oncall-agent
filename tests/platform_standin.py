@@ -1,4 +1,4 @@
-"""Airflow and MinIO without a network, filled from a recorded incident.
+"""The platform's servers without a network, filled from a recorded incident.
 
 Airflow's answers follow the description of its API at 3.4.0, with a planted value in
 every field that the agent may not take.
@@ -13,12 +13,16 @@ from xml.sax.saxutils import escape
 
 import httpx2
 from botocore.awsrequest import AWSResponse
+from database_standin import PostgresStandin, TrinoStandin
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
 from pipeline_oncall_agent.collectors.buckets import Buckets
-from pipeline_oncall_agent.collectors.live import Live
-from pipeline_oncall_agent.evidence import Evidence, TaskSource
-from pipeline_oncall_agent.gate import Gate
+from pipeline_oncall_agent.collectors.live import MANIFEST, Live
+from pipeline_oncall_agent.collectors.postgres import Postgres
+from pipeline_oncall_agent.collectors.tables import TABLES
+from pipeline_oncall_agent.collectors.trino import Trino
+from pipeline_oncall_agent.evidence import Evidence, FindingCount, TaskSource
+from pipeline_oncall_agent.gate import FINDING_TABLES, Gate
 
 AIRFLOW, MINIO = "http://airflow.test:8080", "http://minio.test:9000"
 PLANTED = "CANARY-planted"
@@ -32,6 +36,34 @@ _PLANTED_FIELDS = {
     "hostname": PLANTED,
     "unixname": PLANTED,
 }
+
+
+OPEN = "bioguardia_operations.fct_bioguardia_operations_quality_findings"
+
+
+def finding(table: str, count: FindingCount | None = None, **more: object) -> dict[str, object]:
+    """A row of a finding table, with a planted value in each column that is not counted."""
+    row: dict[str, object] = {"finding_id": PLANTED, "business_key": PLANTED, "detail": PLANTED}
+    check = "check_name" if "reconciliation_findings" in table else "issue_class"
+    row |= {check: count and count.check, "reason": count and count.reason, "field": PLANTED}
+    row |= {"source_dataset": count and count.table, "records": 1000}
+    if "fct_bioguardia_reconciliation_findings" in table:
+        row["export_date"] = "2026-12-19"
+    if "stream_findings" in table:
+        row["utc_date"] = "2026-12-18"
+    return row | more
+
+
+def _manifest(evidence: Evidence) -> str:
+    """A raw dbt manifest: more fields than the agent may take, with a planted value in each."""
+    groups: dict[str, dict[str, object]] = {"nodes": {}, "sources": {}}
+    for node in evidence.manifest_nodes:
+        raw = node.model_dump(mode="json", by_alias=True)
+        raw["depends_on"] = {"nodes": raw["depends_on"], "macros": [PLANTED]}
+        raw["columns"] = {name: {"name": name, "description": PLANTED} for name in raw["columns"]}
+        raw |= {"raw_code": PLANTED, "compiled_code": PLANTED, "description": PLANTED}
+        groups["sources" if node.resource_type == "source" else "nodes"][node.unique_id] = raw
+    return json.dumps(groups | {"metadata": {"env": PLANTED}})
 
 
 class Platform:
@@ -51,12 +83,27 @@ class Platform:
                 name = f"odp-service-logs/{source.service}/{start}/20261221T10.log"
             text = "".join(f"{line}\n" for line in evidence.log_lines[log.name])
             self.objects[name] = text.encode()
+        self.now = evidence.info.recorded_at
+        self.objects[MANIFEST] = _manifest(evidence).encode()
+        self.postgres = PostgresStandin(["lakehouse_state", "ingestion_state"])
+        for kind in TABLES:
+            self.fill(kind, [dict(row) for row in getattr(evidence, kind)])
+        self.trino = TrinoStandin({name.split(".")[0] for name in FINDING_TABLES}, PASSWORD)
+        for table in FINDING_TABLES:
+            self.trino.fill(table, finding(table), [])
+        rows = [finding(OPEN, one) for one in evidence.finding_counts for _ in range(one.count)]
+        self.trino.fill(OPEN, finding(OPEN), rows)
         # Every request, as "GET airflow:<path>" and "GET buckets:<bucket>/<key>".
         self.requests: list[str] = []
         self.page = 1000  # Of a listing.
         # What comes instead of an answer: a status, a text, or an error to raise.
         self.airflow_fails: int | str | Exception | None = None
         self.minio_fails: tuple[int, str] | str | Exception | None = None
+
+    def fill(self, kind: str, rows: list[dict[str, object]]) -> None:
+        columns = [*TABLES[kind].model.model_fields, "extra"]
+        rows = [row | {"extra": PLANTED} for row in rows]
+        self.postgres.fill(TABLES[kind].name, columns, rows)
 
     def _row(self, record: object) -> dict[str, object]:
         row = record.model_dump(mode="json")
@@ -68,7 +115,14 @@ class Platform:
         )
         buckets = Buckets(gate, MINIO, "key", PASSWORD)
         buckets._client.meta.events.register("before-send.s3", self.answer_minio)
-        return Live(airflow, buckets)
+        postgres = Postgres(
+            gate, "postgres.test:5432/odp", "viewer", PASSWORD, self.postgres.connect
+        )
+        trino = Trino(
+            gate, TrinoStandin.address, "viewer", PASSWORD,
+            transport=httpx2.MockTransport(self.trino.answer),
+        )  # fmt: skip
+        return Live(airflow, buckets, postgres, trino, lambda: self.now)
 
     # Airflow
 
@@ -80,7 +134,9 @@ class Platform:
         if isinstance(self.airflow_fails, str):
             return httpx2.Response(200, text=self.airflow_fails)
         if self.airflow_fails:
-            return httpx2.Response(self.airflow_fails, json={"detail": PLANTED})
+            return httpx2.Response(
+                self.airflow_fails, json={"detail": PLANTED}, headers={"location": AIRFLOW}
+            )
         if (request.method, path) == ("POST", "auth/token"):
             assert json.loads(request.content) == {"username": "viewer", "password": PASSWORD}
             return httpx2.Response(201, json={"access_token": "a.b.c"})
