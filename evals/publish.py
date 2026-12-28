@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from evals.catalogue import RETIRED, Entry, load_entry
 from evals.incident_set import Change, IncidentSet, SetEntry, build_set
 from evals.record import Run, load_run
 from evals.results import cost
@@ -48,12 +49,11 @@ class Repo:
         text = read_text(self.root / "evals/kept_aside.json", "kept_aside.json")
         return parse(KeptAside, text, "kept_aside.json")
 
-    def half(self, stage: Stage) -> set[str]:
-        """The 12 incidents that a report of this stage covers."""
-        kept_aside = set(self.kept_aside().hashes)
-        if stage is Stage.FINAL:
-            return kept_aside
-        return {file.stem for file in (self.root / "evals/incidents").glob("*.json")} - kept_aside
+    def development_half(self) -> list[Entry]:
+        """The retired one too. Of a kept-aside id, nothing is read."""
+        kept_aside = self.kept_aside().hashes
+        files = sorted((self.root / "evals/incidents").glob("*.json"))
+        return [load_entry(file) for file in files if file.stem not in kept_aside]
 
     def answers_now(self, ids: Sequence[str]) -> IncidentSet:
         return build_set(ids, self.incidents, self.root / "evals/answers")
@@ -117,8 +117,8 @@ def _problems(run: Run, repo: Repo) -> list[str]:
     info, problems = run.info, []
     if info.stage is Stage.DRY:
         problems.append("it is a dry run")
-    elif set(run.incidents) != repo.half(info.stage) or len(run.incidents) != HALF:
-        problems.append(f"its set is not the {HALF} incidents of the {info.stage} stage")
+    elif problem := _wrong_set(set(run.incidents), info.stage, repo):
+        problems.append(problem)
     if set(info.incidents) != set(run.incidents):
         problems.append("it did not ask every incident of its set")
     if run.missing:
@@ -131,6 +131,19 @@ def _problems(run: Run, repo: Repo) -> list[str]:
             f"its conversations cost {known:.8f} USD and the spending record {settled:.8f}"
         )
     return problems
+
+
+def _wrong_set(ids: set[str], stage: Stage, repo: Repo) -> str | None:
+    if stage is Stage.FINAL:
+        # Nothing public tells which id is retired: POA-22 checks that it is the one left out.
+        if ids <= repo.kept_aside().hashes.keys() and len(ids) == HALF - 1:
+            return None
+        return f"its set is not {HALF - 1} of the {HALF} kept-aside incidents"
+    half = repo.development_half()
+    wanted = {entry.incident_id for entry in half if entry.scenario not in RETIRED}
+    if ids == wanted and len(half) == HALF:
+        return None
+    return f"its set is not the {HALF - len(half) + len(wanted)} incidents of the {stage} stage"
 
 
 def _others(run: Run, repo: Repo) -> list[Run]:
