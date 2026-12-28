@@ -68,7 +68,7 @@
       "schema": "bioguardia_operations",
       "model": "mart_bioguardia_alert_response",
       "source_table": "deforestation_alerts",
-      "change": "inner join to incidents in place of the left join",
+      "change": "left join incidents as i => inner join incidents as i",
       "good_builds_before": 1
     }
   }
