@@ -1,27 +1,46 @@
-"""The backend over the live platform: Airflow for the runs, MinIO for the logs.
+"""The backend over the live platform: Airflow for the runs, MinIO for the logs and the dbt
+manifest, PostgreSQL for the run log and Trino for the findings.
 
-Both clients ask the gate before each read.
+Each client asks the gate before each read.
 """
 
 import datetime as dt
-from collections.abc import Iterator
-from urllib.parse import quote
+from collections.abc import Callable, Iterator
+from urllib.parse import quote, urlencode
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
-from pipeline_oncall_agent.collectors.base import Found, RawLine
+from pipeline_oncall_agent.collectors.base import Found, RawLine, Where, found_counts
 from pipeline_oncall_agent.collectors.buckets import Buckets
 from pipeline_oncall_agent.collectors.errors import SourceError
-from pipeline_oncall_agent.collectors.items import Record
+from pipeline_oncall_agent.collectors.items import Record, Row
+from pipeline_oncall_agent.collectors.postgres import Postgres
+from pipeline_oncall_agent.collectors.tables import NO_TABLE, TABLES
+from pipeline_oncall_agent.collectors.trino import CATALOG, Trino
 from pipeline_oncall_agent.evidence import AirflowRun, AirflowTask, ServiceSource, TaskSource
+from pipeline_oncall_agent.gate import FINDING_TABLES, RUN_TABLES, manifest_nodes
 
 TASK_LOGS = "odp-airflow-logs/task-logs"
 SERVICE_LOGS = "odp-service-logs"
+MANIFEST = "odp-dbt-artifacts/latest/manifest.json"
 _NEVER = dt.datetime.max.replace(tzinfo=dt.UTC)
 
 
+def _clock() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
 class Live:
-    def __init__(self, airflow: AirflowApi, buckets: Buckets) -> None:
+    def __init__(
+        self,
+        airflow: AirflowApi,
+        buckets: Buckets,
+        postgres: Postgres,
+        trino: Trino,
+        now: Callable[[], dt.datetime] = _clock,
+    ) -> None:
         self._airflow, self._buckets = airflow, buckets
+        self._postgres, self._trino = postgres, trino
+        self.now = now
 
     def runs(self, dag_id: str | None, state: str | None) -> Found[Record]:
         total, runs = self._airflow.runs(dag_id, state)
@@ -80,6 +99,53 @@ class Live:
         if not files:
             return Found(notes=notes, missing="MinIO has no log of this start")
         return Found(self._joined(files), notes=notes)
+
+    def rows(
+        self,
+        kind: str,
+        where: Where | None = None,
+        before: dt.datetime | None = None,
+        most: int | None = None,
+    ) -> Found[Row]:
+        table = TABLES[kind]
+        found = self._postgres.rows(table, where or {}, before, most)
+        if found is None:
+            return Found(missing=NO_TABLE, not_there=True)
+        total, rows = found
+        address = f"postgresql://{self._postgres.address}/{table.name}"
+        items = []
+        for row in rows:
+            fields = row.model_dump(mode="json")
+            key = {name: fields[name] for name in table.key}
+            id_ = f"{kind}:{'/'.join(map(str, key.values()))}"
+            items.append(Row(id_, f"{address}?{urlencode(key)}", row))
+        return Found(items, total, missing=None if rows else "PostgreSQL has no such row")
+
+    def manifest(self) -> Found[Row]:
+        text = self._buckets.text(MANIFEST)
+        rows = [
+            Row(f"manifest_nodes:{node.unique_id}", f"s3://{MANIFEST}#{node.unique_id}", node)
+            for node in (() if text is None else manifest_nodes(text))
+        ]
+        missing = None if rows else "MinIO has no manifest of a Gold build"
+        return Found(rows, len(rows), missing=missing, not_there=not rows)
+
+    def findings(self) -> Found[Row]:
+        rows, absent = [], []
+        for table in FINDING_TABLES:
+            counts = self._trino.finding_counts(table)
+            if counts is None:
+                absent.append(table)
+            for one in counts or ():
+                key = f"{table}/{one.check}/{one.reason}/{one.table}/{one.date or '-'}"
+                link = f"{self._trino.address}/{CATALOG}/{key}"
+                rows.append(Row(f"finding_counts:{key}", link, one))
+        return found_counts(rows, tuple(absent))
+
+    def absent_tables(self) -> tuple[str, ...]:
+        kinds = {table.name: kind for kind, table in TABLES.items()}
+        absent = [name for name in RUN_TABLES if self.rows(kinds[name], most=1).not_there]
+        return (*absent, *self.findings().absent)
 
     def _joined(self, files: list[str]) -> Iterator[RawLine]:
         for name in files:

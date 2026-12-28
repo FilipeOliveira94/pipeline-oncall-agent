@@ -3,6 +3,7 @@
 import json
 import random
 import shutil
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pytest
 from test_collectors import FIXTURES, NEED_A_RUN, RUN, WAYS_OUT, recorded
 from test_redact import VALUES
 
-from pipeline_oncall_agent.collectors.base import BadQuestion, Collectors
+from pipeline_oncall_agent.collectors.base import MAX_TEXT, BadQuestion, Collectors
 from pipeline_oncall_agent.collectors.gaps import gaps
 from pipeline_oncall_agent.collectors.graph import related
 from pipeline_oncall_agent.collectors.items import Limits, Result
@@ -459,6 +460,70 @@ def test_a_long_table_stops_at_the_limits_and_says_so(root: Path) -> None:
     assert write(root, "step_runs", message).step_runs().left_out == (
         "1 texts are cut at 1,000 characters",
     )
+
+
+START = "TrinoUserError: Column 'patrol_id' cannot be resolved"
+
+
+def error_message(root: Path, text: str) -> str:
+    """As a recording keeps it."""
+    (record,) = write(root, "step_runs", {"error_message": text}).records("step_runs")
+    return record.fields["error_message"]
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (f"{'x ' * 6000}end", f"{'x ' * 6000}end"),
+        (
+            f"{START}. failing row contains ({'7, ' * 6000}",
+            f"{START}. failing row contains [removed:row]",
+        ),
+        # The three forms that a cut before the cleaning let out: a statement, a quoted text
+        # with a space after the quote, and one with another quote in it, all with a far end.
+        (f"{START}. select SECRET, {'b' * 4800} from staff", f"{START}. [SQL not shown]"),  # noqa: S608
+        *(
+            (f"{START}. {q}\nSECRET {'a ' * 40_000}{q} end", f"{START}. [removed:value] end")
+            for q in ("'", '"', "`", '\\"')
+        ),
+        (
+            f'{START}. \\"row \\\\\\"x\\\\\\" of SECRET {"a " * 40_000}\\" end',
+            f"{START}. [removed:value] end",
+        ),
+        (f"{START}. with t (SECRET, {'a, ' * 20_000}b) as (select 1)", f"{START}. [SQL not shown]"),
+    ],
+)
+def test_a_long_text_is_cleaned_as_a_whole(root: Path, text: str, shown: str) -> None:
+    assert error_message(root, text) == error_message(root, shown) == shown
+    cut = write(root, "step_runs", {"error_message": text}).step_runs().items[0]
+    assert cut.fields["error_message"] == shown[:1000]  # Only what is clean is cut.
+
+
+@pytest.mark.parametrize("filler", ["x ", "the value "])
+def test_a_text_over_the_limit_is_not_shown_at_all(root: Path, filler: str) -> None:
+    text = (filler * MAX_TEXT)[: MAX_TEXT - 7]
+    assert "not shown" not in error_message(root, f"{text} a last")
+    over = error_message(root, f"{text} the last")
+    assert over == "[a text of 100,002 characters is not shown]"
+    assert error_message(root, over) == over
+    assert error_message(root, "x" * 12_345_678) == "[a text of 12,345,678 characters is not shown]"
+
+
+def test_a_text_that_the_cleaning_makes_too_long_is_not_shown(root: Path) -> None:
+    # Or the recording would show it, and its replay would not.
+    text = "'a b' " * 15_999 + "'a b'."
+    assert error_message(root, text) == "[a text of 96,000 characters is not shown]"
+
+
+# The first two are the slowest of 7,900 random ones: 2 seconds.
+@pytest.mark.parametrize(
+    "piece", ["AB-1234", "select  '@", "select a, ", "' ", '\\"x \\\\\\" ', "with t (", "a://b"]
+)
+def test_the_longest_text_does_not_keep_the_cleaning_busy(root: Path, piece: str) -> None:
+    text = (piece * MAX_TEXT)[:MAX_TEXT]
+    start = time.process_time()
+    error_message(root, text)
+    assert time.process_time() - start < 20  # Not closer, for a slow machine.
 
 
 def test_what_stopped_long_ago_is_not_cut_off_behind_the_rest(root: Path) -> None:

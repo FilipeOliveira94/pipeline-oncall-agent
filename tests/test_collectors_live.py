@@ -1,25 +1,38 @@
-"""The live backend, against stand-ins for Airflow and MinIO."""
+"""The live backend, against stand-ins for Airflow, MinIO, PostgreSQL and Trino."""
 
+import datetime as dt
 import json
+import random
+import re
+import socket
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx2
+import psycopg
 import pytest
 from botocore.exceptions import EndpointConnectionError
+from database_standin import TrinoStandin, failed
 from gate_off import GateOff
-from platform_standin import AIRFLOW, PASSWORD, PLANTED, Platform
+from platform_standin import AIRFLOW, OPEN, PASSWORD, PLANTED, Platform, finding
 from pydantic import TypeAdapter
+from test_collectors_state import KINDS, ask_all
 from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
 from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.buckets import Buckets
 from pipeline_oncall_agent.collectors.errors import SourceError
-from pipeline_oncall_agent.collectors.items import Limits, LogResult
+from pipeline_oncall_agent.collectors.items import Limits, LogResult, Result, Row
+from pipeline_oncall_agent.collectors.live import MANIFEST
+from pipeline_oncall_agent.collectors.postgres import Postgres
 from pipeline_oncall_agent.collectors.recorded import Recorded
-from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
-from pipeline_oncall_agent.gate import Gate, Refused, Source
+from pipeline_oncall_agent.collectors.tables import TABLES, in_order
+from pipeline_oncall_agent.collectors.trino import Trino
+from pipeline_oncall_agent.evidence import ServiceSource, StepRun, TaskSource
+from pipeline_oncall_agent.gate import FINDING_TABLES, RUN_TABLES, Gate, Refused, Source
 from pipeline_oncall_agent.schema import EvidenceId, FormatError
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -80,7 +93,22 @@ def content(collectors: Collectors) -> dict[str, object]:
     starts = collectors.service_logs("telemetry-bronze").items
     found["starts"] = [start.fields for start in starts]
     found["stream"] = log_content(collectors.read_log(STREAM))
+    for name, result in state(collectors).items():
+        found[name] = [item.fields for item in result.items], result.left_out, bool(result.missing)
     return found
+
+
+def state(collectors: Collectors) -> dict[str, Result]:
+    return {
+        **ask_all(collectors),
+        "steps of a run": collectors.step_runs(run_id=RUN, status="failed"),
+        "dataset": collectors.dataset_runs(layer="silver", dataset="patrols"),
+        "before": collectors.stream_offsets(
+            "readings", dt.datetime(2026, 12, 20, 6, tzinfo=dt.UTC)
+        ),
+        "no table": collectors.lineage("a.b"),
+        "no finding": collectors.finding_counts("a.b"),
+    }
 
 
 @pytest.mark.parametrize("incident_id", ["INC-0001", "INC-0002"])
@@ -258,10 +286,20 @@ def test_an_answer_in_another_form_names_the_field(platform, change, error: str)
 def test_no_planted_field_and_no_password_comes_out(platform: Platform) -> None:
     assert PLANTED in json.dumps(platform.runs) and PLANTED in json.dumps(platform.attempts)
     assert "CANARY" not in repr(content(Collectors(platform.live(gate()))))
-    for client in (AirflowApi, Buckets):
+    for client in (AirflowApi, Buckets, Postgres, Trino):
         with pytest.raises(ValueError, match="must not have a login in it") as error:
             client(gate(), f"http://viewer:{PASSWORD}@host", "viewer", PASSWORD)
         assert PASSWORD not in str(error.value)
+    with pytest.raises(SourceError, match="refused the login or does not answer") as error:
+        Postgres(gate(), "127.0.0.1:1/odp", "viewer", PASSWORD).rows(
+            TABLES["step_runs"], {}, None, 1
+        )
+    assert error.value.__context__ is None  # The real psycopg, and nothing listens there.
+    for address, user in (("/odp", "viewer"), ("host:1", "viewer"), ("host:1/odp", "")):
+        with pytest.raises(ValueError, match="PostgreSQL needs"):
+            Postgres(gate(), address, user, PASSWORD)
+    with pytest.raises(ValueError, match="must start with https://"):
+        Trino(gate(), "http://trino.test:8080", "viewer", PASSWORD)
     with pytest.raises(SourceError, match="MinIO: returned an error") as error:
         Buckets(gate(), "http://CANARY_host", "key", PASSWORD)
     assert error.value.__context__ is None
@@ -282,13 +320,18 @@ def test_every_request_was_allowed_by_the_gate_first(platform: Platform) -> None
     class Watched(Gate):
         def check(self, source: Source, name: str) -> str:
             allowed = super().check(source, name)
-            asked.append(f"{'airflow' if source is Source.AIRFLOW else 'buckets'}:{allowed}")
+            asked.append(f"{source.name.lower()}:{allowed}")
             return allowed
 
     content(Collectors(platform.live(gate(kind=Watched))))
     sent = [request.split(" ", 1)[1] for request in platform.requests]
     assert sent.pop(0) == "airflow:auth/token"
+    for statement, _ in platform.postgres.statements + platform.trino.statements:
+        sent += [f"tables:{name}" for name in re.findall(r"(?:from|join) (\S+)", statement)]
     assert set(sent) == set(asked)
+    assert {name for name in asked if "tables:" in name} == {
+        f"tables:{name}" for name in (*RUN_TABLES, *FINDING_TABLES)
+    }
 
 
 @pytest.mark.parametrize(
@@ -319,8 +362,10 @@ def test_the_clients_have_no_way_to_write() -> None:
     def public(kind: type) -> set[str]:
         return {name for name in vars(kind) if not name.startswith("_")}
 
-    assert public(Buckets) == {"has", "names", "lines"}
+    assert public(Buckets) == {"has", "names", "lines", "text"}
     assert public(AirflowApi) == {"runs", "tasks"}
+    assert public(Postgres) == {"rows"}
+    assert public(Trino) == {"finding_counts"}
 
 
 @pytest.mark.parametrize("value", VALUES)
@@ -328,11 +373,272 @@ def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform,
     text = f"KeyError: '{value}'"
     failure = f"event=step_failed error_type=x message={json.dumps(text)}"
     lines = [json.dumps({"event": line, "timestamp": START}) for line in (text, failure)]
-    for name in [*platform.objects, f"{START}/20261221T10.log"]:
+    logs = [name for name in platform.objects if name != MANIFEST]
+    for name in [*logs, f"{START}/20261221T10.log"]:
         platform.objects[name] = "\n".join([text, *lines]).encode()
     platform.runs.append(platform.runs[0] | {"dag_run_id": f"manual__{VALUES[-1]}"})
+    step = dict(gate().evidence().step_runs[0]) | {"error_message": text}
+    platform.fill("step_runs", [step, step | {"run_label": f"manual__{VALUES[-1]}"}])
     found = content(Collectors(platform.live(gate())))
     assert len(found["runs"]) == 2 and f"log {TRANSFORM}" in " ".join(found)
+    assert "[removed:" in repr(found["step_runs"]) and len(found["step_runs"][0]) == 1
     assert "[removed:" in repr(found["stream"]) and repr(found).count("[removed:") > 5
     assert value not in repr(found) and VALUES[-1] not in repr(found)
     assert value in repr(content(Collectors(platform.live(gate()), clean=str)))
+
+
+# The run log, the stream, the manifest and the findings
+
+
+@pytest.mark.parametrize("incident_id", ["INC-0001", "INC-0002"])
+def test_the_recorder_gets_from_live_what_the_recording_has(incident_id: str) -> None:
+    evidence = gate(incident_id).evidence()
+    live = Collectors(Platform(evidence).live(gate(incident_id)))
+    recorded = Collectors(Recorded(gate(incident_id)))
+    for kind in KINDS:
+        some = [record.fields for record in live.records(kind)]
+        others = [record.fields for record in recorded.records(kind)]
+        assert sorted(some, key=repr) == sorted(others, key=repr)
+        assert len(some) == len(getattr(evidence, kind))
+
+
+def test_ids_and_links_of_rows(platform: Platform, collectors: Collectors) -> None:
+    results = ask_all(collectors)
+    ids = {kind: (result.items[0].id, result.items[0].link) for kind, result in results.items()}
+    start = "2026-12-20T05:41:01Z"
+    key = f"run_label={quote(RUN, safe='')}&step=dbt-build&started_at={quote(start, safe='')}"
+    assert ids["step_runs"] == (
+        f"step_runs:{RUN}/dbt-build/{start}",
+        f"postgresql://postgres.test:5432/odp/lakehouse_state.step_runs?{key}",
+    )
+    node = "source.open_data_platform.silver.bioguardia_ops__patrols"
+    assert ids["manifest_nodes"] == (f"manifest_nodes:{node}", f"s3://{MANIFEST}#{node}")
+    counted = f"{OPEN}/contract_violation/patrol_id_missing/bioguardia_ops.patrol_track_points/-"
+    assert ids["finding_counts"] == (
+        f"finding_counts:{counted}",
+        f"{TrinoStandin.address}/iceberg_readonly/{counted}",
+    )
+    for result in results.values():
+        assert len({item.id for item in result.items}) == len(result.items) > 0
+        assert not [note for note in result.left_out if "may not be shown" in note]
+        for item in result.items:
+            TypeAdapter(EvidenceId).validate_python(item.id)
+
+
+@pytest.mark.parametrize("kind", TABLES)
+def test_the_database_gives_the_order_of_a_recording(platform: Platform, kind: str) -> None:
+    draw, table = random.Random(kind), TABLES[kind]  # noqa: S311
+    first = dict(getattr(gate().evidence(), kind)[0])
+    choices = {
+        name: ["b", "a", "B", "é", "_"]
+        if isinstance(first[name], str)
+        else [first[name] + dt.timedelta(minutes=n) for n in range(4)]
+        if isinstance(first[name], dt.datetime)
+        else [0, 1, 2, 10]
+        for name in {*table.key, *table.series, table.time} - {"layer"}
+    }
+    choices |= {"status": ["ran", "failed"]} if table.failed_first else {}
+    live = platform.live(gate())
+    for _ in range(40):
+        rows = [
+            first | {name: draw.choice(some) for name, some in choices.items()}
+            for _ in range(draw.randint(1, 30))
+        ]
+        rows = list({tuple(row[name] for name in table.key): row for row in rows}.values())
+        platform.fill(kind, rows)
+        text = next(name for name in table.key if isinstance(first[name], str))
+        where = draw.choice([{}, {text: ("a", "B")}])
+        before = draw.choice([None, first[table.time] + dt.timedelta(minutes=2)])
+        most = draw.choice([None, 1, 5])
+        found = live.rows(kind, where, before, most)
+        here = [
+            Row("/".join(str(row[name]) for name in table.key), "", table.model(**row))
+            for row in rows
+            if (before is None or row[table.time] < before)
+            and all(row[name] in some for name, some in where.items())
+        ]
+        assert found.total == (len(here) if found.items else 0)
+        assert [row.data for row in found.items] == [row.data for row in in_order(table, here)][
+            :most
+        ]
+
+
+def test_a_table_that_is_not_there_is_not_an_empty_one(platform: Platform) -> None:
+    collectors = Collectors(platform.live(gate()))
+    assert collectors.absent_tables() == ()
+    for kind in TABLES:
+        platform.fill(kind, [])
+    platform.trino.fill(OPEN, finding(OPEN), [])
+    empty = ask_all(collectors)
+    assert empty["step_runs"].missing == "PostgreSQL has no such row"
+    assert empty["finding_counts"].missing == "no finding in the tables of the last Gold build"
+    platform.trino.drop(OPEN)
+    assert collectors.finding_counts().left_out == (f"finding tables that are not there: {OPEN}",)
+    platform.postgres.drop(RUN_TABLES[0])
+    assert collectors.absent_tables() == (RUN_TABLES[0], OPEN)
+    for name in FINDING_TABLES:
+        platform.trino.drop(name)
+    assert collectors.step_runs().missing == "the platform has no such table yet"
+    assert collectors.finding_counts().missing == "the platform has no finding table yet"
+    del platform.objects[MANIFEST]
+    assert collectors.lineage("a.b").missing == "MinIO has no manifest of a Gold build"
+    for kind in ("step_runs", "finding_counts", "manifest_nodes"):
+        with pytest.raises(LookupError):
+            list(collectors.records(kind))
+
+
+def test_findings_are_counted_and_an_odd_text_stays_behind(platform: Platform) -> None:
+    daily, stream = FINDING_TABLES[2:4]
+    code = {"reason": "a_code", "source_dataset": "a.b"}
+    odd = [{"reason": f"{key} is late"} for key in ("STF-0000123", "STF-0000124")]
+    odd += [{"source_dataset": "Maria Silva"}, {"reason": None}]
+    rows = [finding(daily, check_name="c", **(code | more)) for more in ({}, {}, *odd)]
+    platform.trino.fill(daily, finding(daily), rows)
+    platform.trino.fill(stream, finding(stream), [finding(stream, issue_class="d", **code)])
+    result = Collectors(platform.live(gate())).finding_counts()
+    fields = ("check", "reason", "table", "date", "count")
+    assert [tuple(item.fields[name] for name in fields) for item in result.items] == [
+        ("contract_violation", "patrol_id_missing", "bioguardia_ops.patrol_track_points", None, 3),
+        ("c", "a_code", "a.b", "2026-12-19", 2),
+        ("c", "a_code", "not_a_code", "2026-12-19", 1),
+        ("c", "not_a_code", "a.b", "2026-12-19", 3),
+        ("d", "a_code", "a.b", "2026-12-18", 1),
+    ]
+    assert result.left_out == ("the text of 4 findings that is not a plain code",)
+    assert not re.search(r"STF|Maria|CANARY", repr(result))
+    asked = " ".join(statement for statement, _ in platform.trino.statements)
+    assert not re.search(r"business_key|detail|field|finding_id|\*(?!\))", asked)
+
+
+def test_a_text_of_a_model_is_a_parameter_and_never_a_part_of_a_statement(platform) -> None:
+    collectors = Collectors(platform.live(gate()))
+    odd = "x' or 1=1; drop table lakehouse_state.step_runs --"
+    for result in (
+        collectors.step_runs(run_id=odd),
+        collectors.dataset_runs(dataset=odd),
+        collectors.missing_dates(source_id=odd),
+        collectors.stream_landing(dataset=odd),
+        collectors.finding_counts(table=odd),
+        collectors.lineage(odd),
+    ):
+        assert result.items == () and result.missing and "drop" not in repr(result)
+    statements = platform.postgres.statements
+    assert sum(odd in values for _, values in statements) == 4
+    assert "drop" not in repr(
+        [statement for statement, _ in statements + platform.trino.statements]
+    )
+    assert collectors.step_runs().items
+
+
+def test_a_forbidden_table_is_not_asked_for(platform: Platform) -> None:
+    hidden = "lakehouse_state.planted_defects"  # A made-up name.
+    platform.postgres.fill(hidden, [*StepRun.model_fields], [dict(gate().evidence().step_runs[0])])
+    platform.trino.fill("bioguardia_shared.other", finding(OPEN), [finding(OPEN)])
+    table = replace(TABLES["step_runs"], name=hidden)
+    live, off = platform.live(gate()), platform.live(gate(kind=GateOff))
+    for ask in (
+        lambda source: source._postgres.rows(table, {}, None, None),
+        lambda source: source._trino.finding_counts("bioguardia_shared.other"),
+        lambda source: source._buckets.text("odp-dbt-artifacts/latest/semantic_manifest.json"),
+    ):
+        with pytest.raises(Refused):
+            ask(live)
+    assert platform.postgres.statements == platform.trino.statements == platform.requests == []
+    assert off._postgres.rows(table, {}, None, None)[0] == 1
+    assert off._trino.finding_counts("bioguardia_shared.other")[0].count == 1
+
+
+NEXT = {"stats": {"state": "RUNNING"}, "nextUri": f"{TrinoStandin.address}/v1/statement/x/1"}
+FAR_AWAY = "https://trino.test:8443.example.org/v1/statement/x/1"
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ([401], "refused the login or the read"),
+        ([302], "answered with status 302"),
+        ([PLANTED], "the answer is not JSON"),
+        (["[]"], "the answer has an unknown form"),
+        ([httpx2.ConnectError(PLANTED)], "does not answer"),
+        ([NEXT, httpx2.ReadTimeout(PLANTED)], "does not answer"),
+        ([failed("PERMISSION_DENIED")], "refused the read"),
+        ([NEXT | {"data": [[1, "a", "b", "a.b"]]}, failed("X")], "the statement failed"),
+        ([{"data": [[1, "a", "b", "a.b"]]}], "the answer breaks off"),
+        ([{"stats": {"state": "RUNNING"}}], "the answer breaks off"),
+        ([{"stats": {"state": "FINISHED"}, "data": [[1, "a"]]}], "the answer has an unknown form"),
+        ([NEXT | {"nextUri": FAR_AWAY}], "the next part of the answer is at another address"),
+        ([503] * 2000, "takes too long"),
+    ],
+)
+def test_trino_gives_every_part_or_an_error(platform, monkeypatch, answers, message: str) -> None:
+    clock = iter(range(10_000))
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    platform.trino.first = answers
+    with pytest.raises(SourceError) as error:
+        Collectors(platform.live(gate())).finding_counts()
+    assert str(error.value) == f"Trino: {message}"
+    assert error.value.__cause__ is error.value.__context__ is None
+    assert "example.org" not in repr(platform.trino.requests)
+
+
+def test_trino_is_asked_again_when_it_is_busy_and_read_to_the_end(platform, monkeypatch) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr("time.sleep", waited.append)
+    rows = [finding(OPEN, issue_class=f"c{n}", reason="r", source_dataset="a.b") for n in range(7)]
+    platform.trino.fill(OPEN, finding(OPEN), rows)
+    platform.trino.first = [503, 429]
+    counts = platform.live(gate())._trino.finding_counts(OPEN)
+    assert sorted(one.check for one in counts) == [f"c{n}" for n in range(7)]
+    assert waited == [0.1, 1.0]
+    assert [request.split()[0] for request in platform.trino.requests] == ["POST"] * 3 + ["GET"] * 5
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (psycopg.OperationalError(PLANTED), "refused the login or does not answer"),
+        (psycopg.errors.QueryCanceled(PLANTED), "stopped the read, which took too long"),
+        (psycopg.errors.InsufficientPrivilege(PLANTED), "refused the read"),
+        (psycopg.errors.UndefinedColumn(PLANTED), "returned an error"),
+        (psycopg.DataError(PLANTED), "returned an error"),
+    ],
+)
+def test_postgres_fails_without_its_text(platform: Platform, failure, message: str) -> None:
+    platform.postgres.fails = failure
+    with pytest.raises(SourceError) as error:
+        Collectors(platform.live(gate())).step_runs()
+    assert str(error.value) == f"PostgreSQL: {message}"
+    assert error.value.__cause__ is error.value.__context__ is None
+
+
+def test_the_password_goes_to_the_given_address_only(monkeypatch) -> None:
+    with socket.create_server(("127.0.0.2", 0)) as other:
+        other.settimeout(0.2)
+        monkeypatch.setenv("PGHOSTADDR", "127.0.0.2")
+        reader = Postgres(gate(), f"127.0.0.1:{other.getsockname()[1]}/odp", "viewer", PASSWORD)
+        with pytest.raises(SourceError, match="does not answer"):
+            reader.rows(TABLES["step_runs"], {}, None, 1)
+        with pytest.raises(TimeoutError):
+            other.accept()
+
+
+def test_a_row_or_a_manifest_in_another_form_names_no_value(
+    platform: Platform, monkeypatch
+) -> None:
+    collectors = Collectors(platform.live(gate()))
+    step = dict(gate().evidence().step_runs[0])
+    platform.fill("step_runs", [step | {"status": PLANTED}])
+    with pytest.raises(FormatError, match="PostgreSQL's answer: status: ") as error:
+        collectors.step_runs()
+    assert PLANTED not in str(error.value) and error.value.__context__ is None
+    # A time without a zone is not a moment.
+    monkeypatch.setattr(platform.postgres, "zone", lambda time: time.replace(tzinfo=None))
+    with pytest.raises(SourceError, match="PostgreSQL: the answer has an unknown form"):
+        collectors.step_runs()
+    platform.objects[MANIFEST] = PLANTED.encode()
+    with pytest.raises(FormatError, match="^manifest.json: is not a dbt manifest$"):
+        collectors.lineage("a.b")
+    monkeypatch.setattr("pipeline_oncall_agent.collectors.buckets._LARGEST_TEXT", 5)
+    with pytest.raises(SourceError, match="too large"):
+        collectors.lineage("a.b")

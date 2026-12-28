@@ -8,6 +8,7 @@ from urllib.parse import quote
 import httpx2
 
 from pipeline_oncall_agent.collectors.errors import SourceError, without_login
+from pipeline_oncall_agent.collectors.web import Web
 from pipeline_oncall_agent.evidence import AirflowRun, AirflowTask
 from pipeline_oncall_agent.gate import Gate, Source
 from pipeline_oncall_agent.schema import Strict, parse
@@ -28,10 +29,7 @@ class AirflowApi:
         self._gate = gate
         self._login = {"username": user, "password": password}
         self._token = ""
-        # No proxy, no netrc and no redirect: the login goes to one address.
-        self._client = httpx2.Client(
-            trust_env=False, follow_redirects=False, timeout=30, transport=transport
-        )
+        self._web = Web("Airflow", transport)
 
     def runs(self, dag_id: str | None, state: str | None) -> tuple[int, Iterator[AirflowRun]]:
         """How many there are, and the runs, newest first. A page is asked for when needed."""
@@ -96,34 +94,15 @@ class AirflowApi:
         name = self._gate.check(Source.AIRFLOW, name)
         if not self._token:
             # The one request that is not a GET, and not evidence.
-            answer = self._send("POST", "auth/token", json=self._login)
-            token = _field(self._json(answer), "access_token")
+            answer = self._web.send("POST", f"{self.address}/auth/token", json=self._login)
+            token = _field(self._web.json(answer), "access_token")
             if not isinstance(token, str) or not token.isascii():
                 raise SourceError("Airflow: the answer to the login has an unknown form")
             self._token = token
         headers = {"Authorization": f"Bearer {self._token}"}
-        answer = self._send("GET", name, params=params, headers=headers)
-        return None if answer.status_code == 404 else self._json(answer)
-
-    def _send(self, method: str, name: str, **options: Any) -> httpx2.Response:
         url = f"{self.address}/{quote(name, safe='/~')}"
-        try:
-            return self._client.request(method, url, **options)
-        except (httpx2.HTTPError, httpx2.InvalidURL, ValueError):
-            pass
-        # Outside the except block: the original error, which has the request, is not chained.
-        raise SourceError("Airflow: does not answer")
-
-    def _json(self, answer: httpx2.Response) -> object:
-        if answer.status_code in (401, 403):
-            raise SourceError("Airflow: refused the login or the read")
-        if not answer.is_success:
-            raise SourceError(f"Airflow: answered with status {answer.status_code}")
-        try:
-            return answer.json()
-        except (ValueError, RecursionError):
-            pass
-        raise SourceError("Airflow: the answer is not JSON")
+        answer = self._web.send("GET", url, params=params, headers=headers)
+        return None if answer.status_code == 404 else self._web.json(answer)
 
 
 def _field(row: object, name: str) -> object:
