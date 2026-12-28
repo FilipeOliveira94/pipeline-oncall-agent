@@ -14,9 +14,11 @@ from pipeline_oncall_agent.diagnosis.tools import EVIDENCE_TOOLS, Toolbox
 from pipeline_oncall_agent.gate import Gate
 
 FIXTURES = Path(__file__).parent / "fixtures"
-# "Unsupported features" of the API's schema rules, read on 2026-12-27. Each is a 400.
+# "Unsupported features" of the API's schema rules, read on 2026-12-27. Each is a 400. The two
+# lengths are taken and not enforced, so they would only promise something.
 REFUSED = {"oneOf", "not", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
 REFUSED |= {"multipleOf", "maxItems", "uniqueItems", "nullable", "example"}
+REFUSED |= {"minLength", "maxLength"}
 
 
 @pytest.fixture

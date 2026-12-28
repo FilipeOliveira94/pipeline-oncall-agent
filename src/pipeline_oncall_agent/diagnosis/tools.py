@@ -189,8 +189,8 @@ def definition(name: str, description: str, arguments: type[Strict]) -> dict[str
 
 
 def _lean(schema: Any) -> Any:
-    """Without `minimum`, which a strict schema may not have, and without the titles that repeat
-    each name. The arguments are checked against the whole model anyway."""
+    """Without `minimum`, which a strict schema may not have, the lengths, which the API does not
+    enforce, and the titles, which repeat each name. The whole model is checked here anyway."""
     if isinstance(schema, list):
         return [_lean(part) for part in schema]
     if not isinstance(schema, dict):
@@ -200,7 +200,7 @@ def _lean(schema: Any) -> Any:
         if name in ("properties", "$defs")
         else _lean(value)
         for name, value in schema.items()
-        if name not in ("title", "minimum")
+        if name not in ("title", "minimum", "minLength", "maxLength")
     }
 
 

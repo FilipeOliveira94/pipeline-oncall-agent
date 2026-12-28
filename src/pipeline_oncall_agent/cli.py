@@ -20,6 +20,7 @@ from pipeline_oncall_agent.conversation import Draft, Ended, converse
 from pipeline_oncall_agent.diagnosis.agent import SYSTEM, TOOLS, clean, diagnose
 from pipeline_oncall_agent.diagnosis.saved import Diagnosis, load, printed, save
 from pipeline_oncall_agent.gate import Gate, Refused
+from pipeline_oncall_agent.model import spending
 from pipeline_oncall_agent.model.client import Effort, start_paid_run
 from pipeline_oncall_agent.model.credentials import redacted
 from pipeline_oncall_agent.model.errors import PaidRunError
@@ -57,7 +58,11 @@ def _diagnose(asked: argparse.Namespace, repo: Path) -> int:
     question = clean(asked.question).strip()
     if not question:
         raise FormatError("question: is empty")
-    gate = Gate(asked.repo or repo, asked.incident)
+    folder = (asked.repo or repo).resolve()
+    # A diagnosis would put a kept-aside incident where everybody reads (AGENTS.md).
+    if folder.is_relative_to((spending.record_path().parent / "heldout").resolve()):
+        raise FormatError("--repo: the kept-aside incidents are not for this command")
+    gate = Gate(folder, asked.incident)
     # Also the run in the spending record, so each file has its cost there.
     name = f"{dt.datetime.now(dt.UTC):%Y-%m-%d}-{asked.incident}-{secrets.token_hex(4)}"
     with start_paid_run(Stage.DRY, name, asked.model, asked.effort) as client:

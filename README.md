@@ -8,8 +8,11 @@ The pipelines are those of BioGuardia, a synthetic environmental agency on the [
 
 ## Use
 
+No incident is recorded in this repo yet. The first command writes a made-up one to try the agent on:
+
 ```sh
-uv run pipeline-oncall diagnose INC-0001 "Why did the Gold build fail?"
+uv run python tests/agent_fixture.py /tmp/made-up
+uv run pipeline-oncall diagnose INC-0001 "Why did the Gold build fail?" --repo /tmp/made-up
 uv run pipeline-oncall show diagnoses/<name>.json
 ```
 

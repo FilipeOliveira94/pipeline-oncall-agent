@@ -149,6 +149,18 @@ def test_another_folder_with_incidents(diagnose, tmp_path) -> None:
     assert ORDER not in file.read_text()
 
 
+def test_the_kept_aside_folder_is_refused(diagnose, tmp_path) -> None:
+    """A made-up one, beside the spending record of the test. Also by another way to it."""
+    aside = spending.record_path().parent / "heldout"
+    write_incident(aside)
+    (tmp_path / "link").symlink_to(aside)
+    for folder in (aside, aside / "deeper", tmp_path / "link"):
+        model = Model(LOOK, ANSWER)
+        code, text, files = diagnose(model, "--repo", str(folder))
+        assert (code, files, model.requests) == (1, [], [])
+        assert "kept-aside" in text
+
+
 def test_no_key_and_no_value_is_printed_or_saved(diagnose) -> None:
     said = RIGHT | {"claims": [{"text": f"it said {KEY}", "evidence_ids": ["logs/dbt_build-1:4"]}]}
     question = "Why did 111.444.777-35 fail?"

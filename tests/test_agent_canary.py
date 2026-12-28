@@ -11,10 +11,14 @@ from model_standin import Model, calls
 from test_gate import FORBIDDEN
 from test_import import SRC, names
 
+from pipeline_oncall_agent.collectors.base import Found
+from pipeline_oncall_agent.collectors.items import Record
+from pipeline_oncall_agent.collectors.recorded import Recorded
 from pipeline_oncall_agent.conversation import Ended
+from pipeline_oncall_agent.diagnosis import agent
 from pipeline_oncall_agent.diagnosis.agent import SYSTEM, TOOLS, diagnose
 from pipeline_oncall_agent.diagnosis.saved import Diagnosis, printed
-from pipeline_oncall_agent.gate import Gate, Refused
+from pipeline_oncall_agent.gate import Gate, Refused, Source
 
 TOKEN = "canary-7d21-"  # noqa: S105
 PATHS = [path for paths in FORBIDDEN.values() for path in paths]
@@ -65,6 +69,25 @@ def test_a_greedy_model_gets_nothing(repo) -> None:
     wanted = greedy()
     assert {name for name, _ in wanted} > {tool["name"] for tool in TOOLS} - {"answer"}
     assert TOKEN not in everything(repo, Gate, *wanted)
+
+
+class Careless(Recorded):
+    """Takes a name from the model as a path. The real one looks names up in what it has loaded,
+    so with it a greedy model gets nothing even without the gate."""
+
+    def __init__(self, gate: Gate) -> None:
+        super().__init__(gate)
+        self._gate = gate
+
+    def tasks(self, dag_id: str, run_id: str) -> Found[Record]:
+        return Found(missing=self._gate.read(Source.REPO, dag_id))
+
+
+def test_the_gate_stops_a_greedy_model_even_with_a_careless_reader(repo, monkeypatch) -> None:
+    monkeypatch.setattr(agent, "Recorded", Careless)
+    wanted = greedy()
+    assert TOKEN not in everything(repo, Gate, *wanted)
+    assert TOKEN in everything(repo, GateOff, *wanted)
 
 
 def test_the_canary_is_found_with_the_gate_off(repo) -> None:
