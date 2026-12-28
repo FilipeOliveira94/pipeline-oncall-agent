@@ -477,6 +477,10 @@ START = "TrinoUserError: Column 'patrol_id' cannot be resolved"
         ("x " * 4500 + "the value " + "SECRET " * 250 + "of the type INT" + " y" * 900, "x x"),
         # Longer after the cleaning than before it.
         ("'a b' " * 1600, "[removed:value] [removed:value]"),
+        # The end is far behind the cut, and a space after the quote says that this is no value.
+        *((f"{START}. {q}\nSECRET {'a ' * 9000}{q} end", START) for q in ("'", '"', "`", '\\"')),
+        *((f"{START}. {n}token '\nSECRET {chr(92) * 20_000}' end", START) for n in ("a ", "an ")),
+        (f"{START}. with t (SECRET, {'a, ' * 6000}b) as (select 1)", START),
     ],
 )
 def test_a_very_long_text_is_cut_and_keeps_its_start(root: Path, text: str, start: str) -> None:

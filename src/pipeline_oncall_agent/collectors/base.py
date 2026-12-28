@@ -18,7 +18,7 @@ from pipeline_oncall_agent.collectors.gaps import Window, gaps
 from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_of
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.logs import pick, read_line
-from pipeline_oncall_agent.collectors.redact import redact
+from pipeline_oncall_agent.collectors.redact import before_an_open_quote, redact
 from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
 from pipeline_oncall_agent.collectors.tables import (
     NO_FINDING,
@@ -44,7 +44,7 @@ _DROPPED_AT_A_CUT = 1_000
 # Of a text in a record. The time that the cleaning takes grows faster than the text.
 MAX_TEXT = 10_000
 _REST = " [the rest is not shown]"
-_LOOK_AHEAD = 6_000  # More than any rule of the cleaning looks ahead: 5,000 for a SELECT.
+_LOOK_AHEAD = 6_000  # The rules with a limit look less far ahead: 5,000 for a SELECT.
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
 
@@ -442,9 +442,13 @@ class Collectors:
         # A value or a statement can go on behind the cut. With more of the text it is found,
         # and what stands before it is in both.
         room = MAX_TEXT - len(_REST)
-        near, far = text[:room], text[: MAX_TEXT + _LOOK_AHEAD]
+        # Half an escape at the end would hide from the rules that a quoted text goes on.
+        near, far = (text[:end].rstrip("\\") for end in (room, MAX_TEXT + _LOOK_AHEAD))
         both = _in_both(self._without_values_and_sql(near), self._without_values_and_sql(far))
-        return f"{both[:room].rstrip()}{_REST}".strip()
+        # Two rules wait for an end however far it is: a quoted text, and `with x (a, b) as (`.
+        both = before_an_open_quote(both[:room])
+        both = _in_both(both, without_sql(f"{both}) as ("))
+        return f"{both.rstrip()}{_REST}".strip()
 
     def _without_values_and_sql(self, text: str) -> str:
         """Either step can take what the other one needs to find a value or a statement, so
