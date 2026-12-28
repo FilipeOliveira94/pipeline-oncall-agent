@@ -77,9 +77,10 @@ def _watch_memory(done: threading.Event, least: list[int]) -> None:
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[Stack]:
+    # The platform's other stacks have no turn now. Other projects may come and go.
     kinds = {
-        "container": ("container", "ls", "--all", "--quiet", "--no-trunc"),
-        "volume": ("volume", "ls", "--quiet"),
+        "container": ("container", "ls", "--all", "--quiet", "--no-trunc", "--filter", "name=odp"),
+        "volume": ("volume", "ls", "--quiet", "--filter", "name=odp"),
     }
     before = {kind: docker(*command) for kind, command in kinds.items()}
     done, least = threading.Event(), [10**9]
