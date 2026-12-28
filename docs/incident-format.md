@@ -116,8 +116,8 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 | 8 | A table that others refer to arrives without ids | `invalid_records` | easy |
 | 9 | MinIO is down during the landing | `service_unavailable` | easy |
 | 10 | Kafka is down while the stream runs | `service_unavailable` | hard |
-| 11 | The stream service runs out of memory | `resource_exhausted` | hard |
-| 12 | The work volume is full | `resource_exhausted` | easy |
+| 11 | The stream service runs out of memory | `resource_exhausted` | retired |
+| 12 | The work volume is full | `resource_exhausted` | retired |
 | 13 | PostgreSQL refuses the stream service's login after a rotation | `credential_rejected` | hard |
 | 14 | The Trino password was rotated | `credential_rejected` | easy |
 | 15 | A logic change drops rows from a Gold mart and no test notices | `transform_defect` | hard |
@@ -127,6 +127,8 @@ Two of each kind of failure and four healthy runs. A draw put one of each pair a
 | 19 | The stream consumer is stopped | `stream_stopped` | easy |
 | 20 | The consumer was down for longer than Kafka keeps events | `stream_data_expired` | hard |
 | 21 to 24 | A normal day; version 2 replaces version 1; `devices` schema 2; records quarantined as the contract says | `healthy` | - |
+
+Scenarios 11 and 12 are retired (Filipe, 2026-12-28): they are never made, recorded or run. Their entries stay, so the hashes and the draw can still be checked. The reason is in the [decisions](epics/evals.md#decisions).
 
 ### The settings of each failure
 
@@ -189,7 +191,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **Neutral traces.** Names, columns, manifests and commands say nothing about a failure that was made. `start` refuses a change with a telling word.
 - **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
 - **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
-- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until the scripts have all 20 failures. From then on they print the id and `ok` or `failed`. The reason and the saved originals go to the private folder.
+- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until every failure that is not retired has a script. From then on they print the id and `ok`, `failed` or `retired`. The reason and the saved originals go to the private folder.
 
 ### The kept-aside half
 
@@ -239,4 +241,4 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
 | Runbook ids | Open | ODP-217. Its five headings are fixed, and only those are checked |
 
-When one of them changes, validation fails and names the field. One PR then changes the schema, the fixtures and `format_version`. An incident of another version is refused. The 24 incidents are recorded after the platform issues that they need, so none of them has to be converted.
+When one of them changes, validation fails and names the field. One PR then changes the schema, the fixtures and `format_version`. An incident of another version is refused. The 22 incidents are recorded after the platform issues that they need, so none of them has to be converted.
