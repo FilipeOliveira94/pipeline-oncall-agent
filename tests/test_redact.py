@@ -146,7 +146,8 @@ def test_the_list_of_secret_forms_is_whole() -> None:
 def test_a_secret_in_a_listed_form_is_taken_out(line: str) -> None:
     secrets = SECRETS + (['hunter, "hunter', "hunter x=hunter"] if "'X'" in line else [])
     # A quote in the value, unless the line has quotes of that kind around it.
-    secrets += [v for q in "'\"" if q not in line for v in (f"it{q}hunter", f"{q}it{q}hunter")]
+    quoted = [v for q in "'\"" if q not in line for v in (f"it{q}", f"{q}it{q}", f"{q}it{q}!")]
+    secrets += [f"{value}hunter" for value in quoted]
     secrets += [] if "&" in line else ["x&y=hunter"]
     if ":X@" in line:  # A URL cannot have a blank in it.
         secrets.remove("hunter hunter")

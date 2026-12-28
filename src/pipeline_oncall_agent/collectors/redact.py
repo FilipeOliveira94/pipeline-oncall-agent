@@ -71,8 +71,8 @@ _LABEL_IS = (
 )
 
 
-# In `'a'b` the quotes belong to the value.
-_WHOLE = rf"(?>{_QUOTED})(?=[\s.,:;!?&)}}\]<\\\"'`]|\Z)"
+# In `'a'b` and `'a'!b` the quotes belong to the value.
+_WHOLE = rf"(?>{_QUOTED})(?=[.:!?]?(?:[\s\\\"'`]|\Z)|[,;&)}}\]<])"
 
 
 def _until(end: str) -> str:

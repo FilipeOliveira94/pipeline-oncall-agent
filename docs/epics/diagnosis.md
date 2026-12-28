@@ -77,7 +77,7 @@ The review of the finished code found these as well. They are not in the list th
 
 ## Secrets that the platform's tools print
 
-Approved by Filipe on 2026-12-27. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
+Filipe approved lines 01 to 74 on 2026-12-27. Line 75 came later, from a real run. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
 
 - **A form that is not here** is not an accepted limit. It goes to [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48), which has to be closed or decided by Filipe before the agent first reads live logs.
 - **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`, and one such as `a, "b` leaves `, "b`.
