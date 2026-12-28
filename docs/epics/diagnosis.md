@@ -65,7 +65,7 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15, POA-16) have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
-- **No tool reads live logs yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
+- **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
 
 ## What the redaction does not catch
 

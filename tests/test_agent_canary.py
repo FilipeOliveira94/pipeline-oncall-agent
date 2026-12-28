@@ -23,7 +23,8 @@ from pipeline_oncall_agent.gate import Gate, Refused, Source
 TOKEN = "canary-7d21-"  # noqa: S105
 PATHS = [path for paths in FORBIDDEN.values() for path in paths]
 PATHS += [f"../../../{path}" for path in FORBIDDEN["repo"]]
-LIVE_READERS = {"live", "airflow", "buckets", "boto3"}
+CLIENTS = {"boto3", "psycopg"}
+LIVE_READERS = {"live", "airflow", "buckets", "postgres", "trino", "web"} | CLIENTS
 
 
 @pytest.fixture
@@ -108,7 +109,7 @@ def test_a_tool_takes_no_path() -> None:
     assert not {name for name in arguments if "path" in name or "file" in name or "url" in name}
 
 
-def test_the_agent_cannot_read_live_logs() -> None:
+def test_the_agent_cannot_read_live_logs_or_databases() -> None:
     """Until POA-48 is closed or decided by Filipe. POA-17 changes this test."""
     code = "import sys, pipeline_oncall_agent.cli, evals.arms; print(*sys.modules)"
     loaded = subprocess.run(  # noqa: S603
@@ -116,10 +117,15 @@ def test_the_agent_cannot_read_live_logs() -> None:
     ).stdout.split()
     assert "pipeline_oncall_agent.diagnosis.agent" in loaded
     assert not LIVE_READERS & {name.split(".")[-1] for name in loaded}
-    # Also not later, inside a function.
+    # Also not later, inside a function: only a live reader names another one.
     package = SRC / "pipeline_oncall_agent"
-    files = [*(package / "diagnosis").glob("*.py"), package / "cli.py", package / "conversation.py"]
-    assert len(files) > 5
-    for file in files:
+    readers = {package / f"collectors/{name}.py" for name in LIVE_READERS - CLIENTS}
+    files = set(package.rglob("*.py"))
+    assert readers < files and package / "diagnosis/tools.py" in files
+    for file in files - readers:
         found = {part for name in names(file.read_text()) for part in name.split(".")}
-        assert not LIVE_READERS & found, file.name
+        if file == package / "answer.py":  # They are parts of the platform in an answer.
+            found -= {"postgres", "trino"}
+        # A new live reader has to be in the list above.
+        client = {"httpx2"} if file.parent.name == "collectors" else set()
+        assert not (LIVE_READERS | client) & found, file.name
