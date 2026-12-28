@@ -83,7 +83,7 @@ With the plan of POA-29, approved by Filipe on 2026-12-27:
 uv run python -m evals.run run --stage dry --model <model> --effort <effort>
 ```
 
-It asks each recorded incident in each arm of [`arms.py`](../../evals/arms.py) and writes `evals/runs/<id>/`. There is no arm yet: POA-11 adds the first. It needs committed code and, when an arm asks a model, a key in `PIPELINE_ONCALL_API_KEY`. `--arm agent=3` asks three times, and `--incident <id>` picks incidents.
+It asks each recorded incident in each arm of [`arms.py`](../../evals/arms.py) and writes `evals/runs/<id>/`. The only arm so far is the agent; POA-21 adds the baselines. It needs committed code and, when an arm asks a model, a key in `PIPELINE_ONCALL_API_KEY`. `--arm agent=3` asks three times, and `--incident <id>` picks incidents.
 
 A run that stopped goes on with the same command and `--resume <id>`. What had ended by itself is not asked again. An attempt that a person, a failure or the spending limit stopped is in `failed/` with its cost. After `kill -9` or a power cut there is no such file, and the cost shows only in the total in `spending.json`, once the run is resumed. A resume needs the spending record of the PC that made the run.
 

@@ -4,7 +4,21 @@ An AI agent that finds out why a data pipeline failed. It reads the runs, logs, 
 
 The pipelines are those of BioGuardia, a synthetic environmental agency on the [Open Data Platform](https://github.com/FilipeOliveira94/open-data-platform). Its simulator plants known defects, and other failures are injected, so the agent's accuracy can be measured.
 
-**Status:** just set up. There is no agent to run yet and no accuracy to report. The plan is in [ROADMAP.md](ROADMAP.md) and the brief in [docs/CONTEXT.md](docs/CONTEXT.md).
+**Status:** the agent runs on recorded incidents, and there is no accuracy to report yet. The plan is in [ROADMAP.md](ROADMAP.md) and the brief in [docs/CONTEXT.md](docs/CONTEXT.md).
+
+## Use
+
+No incident is recorded in this repo yet. The first command writes a made-up one to try the agent on:
+
+```sh
+uv run python tests/agent_fixture.py /tmp/made-up
+uv run pipeline-oncall diagnose INC-0001 "Why did the Gold build fail?" --repo /tmp/made-up
+uv run pipeline-oncall show diagnoses/<name>.json
+```
+
+`diagnose` reads `incidents/<id>/evidence/`, asks a model, and prints the cause, the evidence with links, the affected tables and the confidence. It needs an API key (below), saves the diagnosis in `diagnoses/` and says what it cost. `--model`, `--effort` and `--repo <folder with incidents/>` change the defaults.
+
+`show` prints a saved diagnosis, or a transcript of an evaluation run, without a key.
 
 ## Development
 
@@ -23,7 +37,7 @@ v0.1 may spend at most $60 on the model API: $5 on dry runs, $35 on development 
 uv run pipeline-oncall spending
 ```
 
-- **Key:** paid runs read it from `PIPELINE_ONCALL_API_KEY` and from nowhere else. No command makes a paid call yet.
+- **Key:** paid runs read it from `PIPELINE_ONCALL_API_KEY` and from nowhere else. `diagnose` spends from the $5 for dry runs.
 - **Record:** `~/.local/share/pipeline-oncall-agent/spending.jsonl`, shared by all checkouts. Deleting it would reset the count.
 - **Limits:** in `src/pipeline_oncall_agent/model/limits.py`. No option or environment variable changes them.
 

@@ -158,6 +158,10 @@ class Collectors:
         self._limits = limits or Limits()
         self._clean = clean
 
+    def now(self) -> dt.datetime:
+        """The moment that the evidence is from."""
+        return self._backend.now()
+
     def list_runs(self, dag_id: str | None = None, state: str | None = None) -> Result:
         """The runs of a DAG or of all of them, newest first."""
         _one_of("state", state, _choices(AirflowRun, "state"))

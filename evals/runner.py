@@ -16,7 +16,6 @@ import re
 import secrets
 import signal
 import subprocess
-import traceback
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -28,13 +27,11 @@ from evals.incident_set import IncidentSet, build_set, set_hash
 from evals.record import Arm, ModelUsed, Run, RunInfo, Spent, Transcript, load_run, write_text
 from evals.results import cost, sheet_text
 from evals.split import KeptAside
-from pipeline_oncall_agent.conversation import Conversation, Draft, Ended
-from pipeline_oncall_agent.gate import Gate, Refused
+from pipeline_oncall_agent.conversation import Conversation, Draft, Ended, converse
+from pipeline_oncall_agent.gate import Gate
 from pipeline_oncall_agent.model import client as model_client
-from pipeline_oncall_agent.model import spending
 from pipeline_oncall_agent.model.client import MAX_OUTPUT_TOKENS, SDK, Effort, ModelClient
 from pipeline_oncall_agent.model.credentials import redacted
-from pipeline_oncall_agent.model.errors import ApiFailure, PaidRunError
 from pipeline_oncall_agent.model.limits import Stage
 from pipeline_oncall_agent.model.prices import (
     LONG_PROMPT_PRICES,
@@ -43,7 +40,7 @@ from pipeline_oncall_agent.model.prices import (
     price_of,
 )
 from pipeline_oncall_agent.model.spending import spending_of_run
-from pipeline_oncall_agent.schema import FormatError, parse, read_text
+from pipeline_oncall_agent.schema import parse, read_text
 
 ROOT = Path(__file__).parents[1]
 # Everything but the files that runs and their reports write.
@@ -286,25 +283,7 @@ def _converse(
     """The conversation, and why the run has to stop."""
     setup = ARMS[arm]
     draft = Draft(client if setup.system is not None else None, setup.system or "", setup.tools)
-    try:
-        return draft.ended(setup.ask(question, gate, draft)), None
-    # Ctrl+C too: what was asked so far has a cost.
-    except BaseException as error:
-        reason = _reason(error)
-    return draft.stopped(reason), reason
-
-
-def _reason(error: BaseException) -> str:
-    """For the record, which is public. Only errors of our own are quoted: they name no value."""
-    if isinstance(error, KeyboardInterrupt):
-        return "stopped by hand"
-    if isinstance(error, ApiFailure):
-        return f"API: {error}"
-    if isinstance(error, PaidRunError | FormatError | Refused):
-        # The path of the spending record has the name of a home folder.
-        return str(error).replace(f" {spending.record_path()}", "")
-    last = traceback.extract_tb(error.__traceback__)[-1]
-    return f"{type(error).__name__} at {Path(last.filename).name}:{last.lineno}"
+    return converse(lambda: setup.ask(question, gate, draft), draft)
 
 
 def _order(info: RunInfo) -> Iterator[tuple[str, Arm, int]]:

@@ -6,19 +6,23 @@ Adapted from `evals/harness/record.py` of governed-metrics-mcp at e1dbbde. Here 
 
 import json
 import time
-from collections.abc import Sequence
+import traceback
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from anthropic.types import Message
 from pydantic import Field, JsonValue, model_validator
 
 from pipeline_oncall_agent.answer import Answer
+from pipeline_oncall_agent.gate import Refused
+from pipeline_oncall_agent.model import spending
 from pipeline_oncall_agent.model.client import ModelClient
-from pipeline_oncall_agent.model.errors import PaidRunError
+from pipeline_oncall_agent.model.errors import ApiFailure, PaidRunError
 from pipeline_oncall_agent.model.prices import Usage
-from pipeline_oncall_agent.schema import FormatError, Name, Strict, Text, parse
+from pipeline_oncall_agent.schema import EvidenceId, FormatError, Name, Strict, Text, parse
 
 # How often a form with an invented evidence id goes back. The next one ends the diagnosis.
 MOST_INVENTED_RETURNS = 2
@@ -79,6 +83,8 @@ class Conversation(Strict):
     seconds: Annotated[float, Field(ge=0)]
     requests: tuple[Request, ...]
     steps: tuple[Annotated[Remark | Call | Form, Field(discriminator="kind")], ...]
+    # Where a person finds the evidence that the accepted answer cites. The model never gets them.
+    links: dict[EvidenceId, str] = {}
 
     @property
     def forms(self) -> list[Form]:
@@ -132,6 +138,7 @@ class Draft:
         self._started = time.monotonic()
         self.requests: list[Request] = []
         self.steps: list[Remark | Call | Form] = []
+        self.links: dict[str, str] = {}
 
     def ask(self, messages: list[dict[str, Any]]) -> Message:
         if self._client is None:
@@ -167,4 +174,29 @@ class Draft:
             seconds=round(time.monotonic() - self._started, 3),
             requests=tuple(self.requests),
             steps=tuple(steps),
+            links=self.links if ended is Ended.ANSWERED else {},
         )
+
+
+def converse(ask: Callable[[], Ended], draft: Draft) -> tuple[Conversation, str | None]:
+    """The conversation that `ask` holds on this draft, and what stopped it from outside, if
+    anything did."""
+    try:
+        return draft.ended(ask()), None
+    # Ctrl+C too: what was asked so far has a cost.
+    except BaseException as error:
+        reason = _reason(error)
+    return draft.stopped(reason), reason
+
+
+def _reason(error: BaseException) -> str:
+    """For the record, which is public. Only errors of our own are quoted: they name no value."""
+    if isinstance(error, KeyboardInterrupt):
+        return "stopped by hand"
+    if isinstance(error, ApiFailure):
+        return f"API: {error}"
+    if isinstance(error, PaidRunError | FormatError | Refused):
+        # The path of the spending record has the name of a home folder.
+        return str(error).replace(f" {spending.record_path()}", "")
+    last = traceback.extract_tb(error.__traceback__)[-1]
+    return f"{type(error).__name__} at {Path(last.filename).name}:{last.lineno}"

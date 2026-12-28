@@ -5,10 +5,10 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 ## Now
 
 - **Open milestones:** [v0.1.0 Cited diagnosis with measured accuracy](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/1) (current), [v0.2.0 Document index with a quality gate](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/2), [v0.3.0 Draft fixes for known causes](https://github.com/FilipeOliveira94/pipeline-oncall-agent/milestone/3).
-- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form, the list of causes, the answer instructions, the model client, the allowlist gate, the collectors of runs, logs, step and table results, missing dates, stream progress, dbt lineage and findings (over a recording, and over Airflow, MinIO, PostgreSQL and Trino, not yet tried on a real stack), the runner (no arm yet), the scorer and the report of the evaluation, and the 24 incidents with their answers: 12 for development, 12 kept aside.
-- **Can start now, without the platform:** POA-11, POA-48 and POA-53.
+- **Live:** nothing yet. The repository has its rules, CI, the [incident format](docs/incident-format.md), the answer form, the list of causes, the answer instructions, the model client, the allowlist gate, the collectors of runs, logs, step and table results, missing dates, stream progress, dbt lineage and findings (over a recording, and over Airflow, MinIO, PostgreSQL and Trino, not yet tried on a real stack), the agent and its command line (over recorded incidents only), the runner (with the agent as its only arm), the scorer and the report of the evaluation, and the 24 incidents with their answers: 12 for development, 12 kept aside.
+- **Can start now, without the platform:** POA-48 and POA-53.
 - **Need a running Open Data Platform stack:** POA-33, then POA-14 and POA-34. The scripts of `evals/produce/` make the file and delivery failures (scenarios 1 to 5, 7 and 8) on a stack of their own.
-- **Spending:** $0 of the $60 ceiling for v0.1.
+- **Spending:** $0.05 of the $60 ceiling for v0.1, all of it from the $5 for dry runs.
 
 ## Waiting on the Open Data Platform
 
@@ -29,7 +29,7 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 
 ## Waiting on Filipe
 
-- Nothing now. The model API key is asked for when POA-11 needs its first paid run.
+- Nothing now.
 
 ## Known limits
 

@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 from evals.record import Arm
 from pipeline_oncall_agent.conversation import Draft, Ended
+from pipeline_oncall_agent.diagnosis.agent import MAX_REQUESTS, SYSTEM, TOOLS, diagnose
 from pipeline_oncall_agent.gate import Gate
 
 
@@ -29,5 +30,7 @@ class ArmSetup:
     limits: Mapping[str, int] = field(default_factory=dict)
 
 
-# POA-11 adds the agent, and POA-21 the two baselines.
-ARMS: dict[Arm, ArmSetup] = {}
+# POA-21 adds the two baselines.
+ARMS: dict[Arm, ArmSetup] = {
+    Arm.AGENT: ArmSetup(diagnose, SYSTEM, TOOLS, {"max_requests": MAX_REQUESTS})
+}
