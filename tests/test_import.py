@@ -12,8 +12,9 @@ import pipeline_oncall_agent
 SRC = Path(__file__).parents[1] / "src"
 # load_evidence reads without the gate by default. Agent code calls Gate.evidence().
 MAY_LOAD = {"evidence.py", "gate.py"}
-# Files outside the evidence: the spending record. A new reader is added here on purpose.
-MAY_READ = {"evidence.py", "gate.py", "schema.py", "model/spending.py"}
+# Files outside the evidence: the spending record, and a saved diagnosis that a person names. A new
+# reader is added here on purpose.
+MAY_READ = {"evidence.py", "gate.py", "schema.py", "model/spending.py", "diagnosis/saved.py"}
 READERS = {"open", "read_text", "read_bytes", "iterdir", "glob", "rglob", "listdir", "walk"}
 READERS |= {"scandir", "getline", "getlines"}
 

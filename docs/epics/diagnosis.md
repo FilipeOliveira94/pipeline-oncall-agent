@@ -51,6 +51,18 @@ With the plan of POA-10, of 2026-12-27:
 - **An id or a link is checked, never changed,** because a changed one leads nowhere. A record or log whose id holds a value is not shown, and the result says so.
 - **Secrets have a fixed finish line:** the numbered list below, instead of every form a review can think of. After a name that holds a secret, the rest of the field goes, because a password can have any character. Rules for single wordings took ordinary text with them, such as Spark's error codes.
 
+With the plan of POA-11, approved by Filipe on 2026-12-27:
+
+- **An evidence id counts only when a tool has shown it in the same conversation,** and before the turn that cites it. An id that exists but was never read is a guess, so it goes back like an invented one.
+- **15 requests for one diagnosis.** POA-21 may change it with measurements.
+- **`pipeline-oncall diagnose` always spends from the $5 of the dry stage.** Development and final runs go through the evaluation, which records what they need.
+- **The conversation only grows.** Sonnet and Opus refuse one whose earlier part has changed, so nothing is shortened or taken out on the way.
+- **The arguments of a tool follow a strict schema and are checked again in code.** They are names, times and a text to search, never a path. A tool's result is JSON inside a tool result, and our own instructions never stand there.
+- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15, POA-16) have to do with one more null or give something up. A test counts them.
+- **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
+- **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
+- **No tool reads live logs yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
+
 ## What the redaction does not catch
 
 **Accepted by Filipe on 2026-12-27 only while all the data is synthetic.** Before a log with real personal data goes through the agent, these limits have to be decided again: the rules in `collectors/redact.py` are not enough on their own.

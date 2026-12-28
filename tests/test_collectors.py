@@ -219,7 +219,9 @@ WAYS_OUT: dict[str, Callable[[Collectors], object]] = {
 
 
 def test_every_way_out_is_known() -> None:
-    assert {name for name in vars(Collectors) if not name.startswith("_")} == set(WAYS_OUT)
+    ways = {name for name in vars(Collectors) if not name.startswith("_")}
+    assert ways - set(WAYS_OUT) == {"now"}  # A time, so it has no text to clean.
+    assert set(WAYS_OUT) < ways
 
 
 @pytest.mark.parametrize("way", WAYS_OUT)
