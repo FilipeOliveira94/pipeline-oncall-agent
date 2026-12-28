@@ -208,6 +208,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **`undo` puts the change back, not what the run did.** It starts MinIO, gives the clients the new password, rolls the table back to its snapshot or restores the files. A DAG that `start` held stays paused. After 15, the mart keeps what the changed SQL built until a refresh that has new data for it, so do not record another incident of that mart before one.
 - **Two refusals need a new stack** (`down`, then `up`). In 17 and 18, `undo` does not roll back a table that somebody wrote after the change. It also refuses when a killed `start` had sent its statement and the table does not show it yet, because it could still arrive.
 - **Scenario 6 cannot use `species.species_id` or `zones.zone_id`.** Other contracts refer to these two, and the platform does not load a contract that refers to a field of another type.
+- **The scripts do not use `source_table`, `other_source` and `other_mart`.** Whoever records (POA-14) uses them to prepare the data around the failure.
 - **A log that the stack could not save.** While MinIO is down, the logs of the failed task are only in the scheduler's container.
 - **Nobody looks into the stack during a kept-aside failure.** The commands print only the id, but the containers, tables and files show what was done.
 
