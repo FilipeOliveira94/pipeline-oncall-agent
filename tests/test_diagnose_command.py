@@ -141,6 +141,20 @@ def test_nothing_is_saved_when_nothing_was_sent(diagnose, monkeypatch) -> None:
     assert (code, files) == (1, []) and "spending limit" in text
 
 
+def test_what_was_paid_for_survives_a_failure_to_print_or_to_save(diagnose, monkeypatch) -> None:
+    def fails(*_):
+        raise OSError("no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli, "printed", fails)
+        code, _, files = diagnose(Model(LOOK, ANSWER))
+    assert (code, len(files)) == (1, 1)
+    monkeypatch.setattr(cli, "save", fails)
+    code, text, files = diagnose(Model(LOOK, ANSWER))
+    assert (code, len(files)) == (1, 1)
+    assert "resource_exhausted" in text
+
+
 def test_another_folder_with_incidents(diagnose, tmp_path) -> None:
     write_incident(tmp_path / "other")
     code, _, [file] = diagnose(Model(LOOK, ANSWER), "--repo", str(tmp_path / "other"))

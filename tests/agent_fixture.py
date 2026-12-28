@@ -58,7 +58,7 @@ READ_LOG = (
 def write_incident(folder: Path, *events: str) -> Path:
     """The fixture, with these events at the end of the log of the failed task."""
     evidence = folder / "incidents" / INCIDENT / "evidence"
-    shutil.copytree(FIXTURES / "incidents" / INCIDENT / "evidence", evidence)
+    shutil.copytree(FIXTURES / "incidents" / INCIDENT / "evidence", evidence, dirs_exist_ok=True)
     lines = [
         json.dumps({"timestamp": "2026-12-20T05:43:14Z", "level": "info", "event": event})
         for event in events

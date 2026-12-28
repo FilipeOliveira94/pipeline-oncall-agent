@@ -71,9 +71,12 @@ def _diagnose(asked: argparse.Namespace, repo: Path) -> int:
     if not talk.requests and not spending_of_run(name).requests:
         raise PaidRunError(f"nothing was sent: {stop}")
     found = Diagnosis(incident_id=asked.incident, question=question, conversation=talk)
-    # First what was paid for. What comes after it can fail.
-    print(printed(found))
-    print(redacted(f"\nSaved in {save(found, repo / 'diagnoses', name)}"))
+    # Both can fail, a full disk or a terminal without the letter, and neither may lose the other.
+    try:
+        file = save(found, repo / "diagnoses", name)
+    finally:
+        print(printed(found))
+    print(redacted(f"\nSaved in {file}"))
     print(redacted(_cost(name)))
     return 0 if talk.ended is Ended.ANSWERED else 1
 
