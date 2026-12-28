@@ -175,7 +175,7 @@ A setting can end up in a file, a table or a log, so none may have a word that t
 
 ### Making a failure
 
-The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures, scenarios 1 to 5, 7 and 8. POA-33 and POA-34 add the others.
+The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures, scenarios 1 to 5, 7 and 8, and the ones of the batch steps, scenarios 6, 9 and 14 to 18. POA-34 adds the stream.
 
 | Command (`uv run python -m evals.produce …`) | Does |
 | --- | --- |
@@ -190,6 +190,26 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
 - **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
 - **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until the scripts have all 20 failures. From then on they print the id and `ok` or `failed`. The reason and the saved originals go to the private folder.
+
+**In the batch steps.** Most of these failures happen between two tasks of one run. `start` holds the run there: it pauses the DAG while the task before the failure runs, waits for that task to end, makes the change and lets the run go on. The states of the run and its tasks do not show the hold, but the times do, a little: in the live run, the next task was queued 2 to 5 seconds after the held one, against 1 second or less in the other runs.
+
+| Scenario | Before `start` | Held after | What `start` changes | What `check` wants from the run |
+| --- | --- | --- | --- | --- |
+| 6 | A refresh of the day waits | `silver_checks` | The type in the contract and in the mart's type test, in the stack's own copy of the platform | `dbt_build` fails, and only in the type test of that mart |
+| 9 | The day is in the landing bucket, and its ingestion waits | `wait_for_drop` | MinIO stops, after the log of that task is saved | `land_drop` fails in all 3 tries, with MinIO down all the time |
+| 14 | A refresh of the day waits | `silver_checks` or `stage_quarantine` | Trino's server gets a new password. Its clients keep the old one | `dbt_build` fails, refused by Trino |
+| 15 | At least `good_builds_before` good builds of the mart, and no unfinished refresh | Not held | The mart's SQL | The next refresh succeeds, and the mart has fewer rows than the old SQL gives |
+| 16 | The same | Not held | The mart's SQL | The next refresh fails, only in dbt tests that read the mart |
+| 17 | A refresh of the day waits | `bronze` | The last rows of the day's newest export go from the Bronze table | `bronze_checks` fails, for that table alone |
+| 18 | A refresh of the day waits | `silver_scd2` | The first rows of the day's newest export are twice in the Silver table | `silver_checks` fails, for that table alone |
+
+- **The run comes first.** Where a run waits, the DAG has to be paused with that one run queued and no other unfinished run: `airflow dags trigger transform_lakehouse`, or `airflow backfill create` with one day for an ingestion. In 15 and 16, whoever records starts the refresh after `start`. In 15, `check` refuses once the weekly `reconcile_gold` has run, because it would show the change.
+- **A DAG is resumed as draining.** Airflow then ends the runs that it has, makes no new one and pauses the DAG again. A plain resume would make an ingestion catch up on every day.
+- **`undo` puts the change back, not what the run did.** It starts MinIO, gives the clients the new password, rolls the table back to its snapshot or restores the files, and leaves the DAG paused. After 15 and 16 the mart keeps what the changed SQL built, until the next refresh.
+- **Two refusals need a new stack** (`down`, then `up`). In 17 and 18, `undo` does not roll back a table that somebody wrote after the change. It also refuses when a killed `start` had sent its statement and the table does not show it yet, because it could still arrive.
+- **Scenario 6 cannot use `species.species_id` or `zones.zone_id`.** Other contracts refer to these two, and the platform does not load a contract that refers to a field of another type.
+- **A log that the stack could not save.** While MinIO is down, the logs of the failed task are only in the scheduler's container.
+- **Nobody looks into the stack during a kept-aside failure.** The commands print only the id, but the containers, tables and files show what was done.
 
 ### The kept-aside half
 

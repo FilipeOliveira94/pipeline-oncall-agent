@@ -256,6 +256,6 @@ def test_every_service_and_volume_gets_the_label(docker: Docker, folder: Path) -
     Stack(docker, folder)._write_override()
     text = (folder / "override.yml").read_text()
     assert text.count(f'{LABEL}: "yes"') == 4
-    assert text.count("mem_limit") == text.split("  trino:")[1].count("mem_limit: 6g") == 1
+    assert text.count("mem_limit") == text.split("  trino:")[1].count("mem_limit: 4g") == 1
     assert "container_name: !reset null" in text
     assert "ports: !reset []" in text

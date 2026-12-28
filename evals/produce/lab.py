@@ -176,16 +176,17 @@ class Lab:
         found = self._rows(
             "airflow",
             "SELECT state, EXISTS (SELECT 1 FROM done) AS held FROM task_instance "  # noqa: S608
-            f"WHERE {of_task}",
+            f"WHERE {of_task} ORDER BY try_number DESC",
             f"WITH done AS ({change})",
         )
         return (found[0]["held"], found[0]["state"]) if found else (False, None)
 
     def tasks(self, dag: str, run: str) -> dict[str, Task]:
+        """The newest try of each task. Airflow has a row for every try."""
         found = self._rows(
             "airflow",
             "SELECT task_id, state, try_number, queued_dttm, end_date "  # noqa: S608
-            f"FROM task_instance WHERE {_of_run(dag, run)}",
+            f"FROM task_instance WHERE {_of_run(dag, run)} ORDER BY try_number",
         )
         return {name: Task(*rest) for name, *rest in (one.values() for one in found)}
 

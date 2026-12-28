@@ -159,6 +159,17 @@ def test_a_resumed_dag_makes_no_new_run(docker: Docker, folder: Path) -> None:
     assert b"is_paused = true, is_draining = false" in docker.stdin[-1]
 
 
+def test_the_newest_try_of_a_task_counts(docker: Docker, folder: Path) -> None:
+    lab = Lab(Stack(docker, folder))
+    tries = [{"task_id": "a", "s": "failed", "t": n, "q": "1", "e": "2"} for n in (1, 2, 3)]
+    docker.answer = json.dumps(tries).encode()
+    assert lab.tasks("a_dag", "a_run")["a"].tries == 3
+    assert docker.stdin[-1].count(b"ORDER BY try_number") == 1
+    docker.answer = b'[{"state": "running", "held": true}, {"state": "failed", "held": true}]'
+    assert lab.pause_during("a_dag", "a_run", "a_task") == (True, "running")
+    assert b"ORDER BY try_number DESC" in docker.stdin[-1]
+
+
 def test_a_quote_in_a_name_ends_no_statement(docker: Docker, folder: Path) -> None:
     docker.answer = b"[]"
     Lab(Stack(docker, folder)).steps("a'; DROP TABLE x; --")

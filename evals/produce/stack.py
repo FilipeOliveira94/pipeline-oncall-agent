@@ -26,7 +26,7 @@ SERVICES = (
     *("postgres", "minio", "trino"),
     *("airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"),
 )
-TRINO_MEMORY = "6g"  # Without a limit it sizes itself to the memory of the whole PC.
+TRINO_MEMORY = "4g"  # Without a limit it sizes itself to the memory of the whole PC.
 HEALTHY_SECONDS = 180
 STORE_SERVICE = "airflow-scheduler"  # Has boto3 and the login of the object store.
 

@@ -134,7 +134,7 @@ class Case:
         assert (self.lab.unfinished(dag), self.lab.runs_since(dag, began)) == ({}, [run])
         tasks = self.lab.tasks(dag, run)
         note(f"run {state}: { ({name: (one.state, one.tries) for name, one in tasks.items()}) }")
-        for step in self.lab.steps(run):
+        for step in self.lab.steps(run) if dag == REFRESH else ():
             if step.status == "failed":
                 note(f"{step.step}: {step.error}: {step.message}")
         first, last = tasks[before], tasks[after]
@@ -148,7 +148,12 @@ class Case:
             SCHEDULER,
             *("sh", "-c", 'cat "/opt/airflow/logs/dag_id=$0/run_id=$1"/*/*', dag, run),
         ).decode()
+        # A saved log leaves an empty file behind.
+        logs = LandingObjects(self.stack, "ODP_AIRFLOW_LOG_BUCKET")
+        if self.lab.stopped_at("minio") is None:
+            text += b"".join(logs.read(f"task-logs/dag_id={dag}/run_id={run}/").values()).decode()
         assert len(text) > 1000
+        text = text.replace("odp-174-silver-scd2", "")  # A Spark job's name, in good builds too.
         found = {match[0] for match in TELLING.finditer(text)}
         note(f"telling words in {len(text)} characters of log: {sorted(found) or 'none'}")
         assert not found
