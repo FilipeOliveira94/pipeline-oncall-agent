@@ -70,6 +70,7 @@ The review of the finished code found these as well. They are not in the list th
 | A CNPJ of 14 digits without punctuation, unless `cnpj=` or `cnpj:` stands before it | It looks like a date and time |
 | A label in another spelling (`fullName=Maria Souza`, `<full_name>`, `full_name%3D`) | The platform writes its column names as they are |
 | A name after a column name with only a space or a word between them (`full_name Maria Souza`, `offender_name is Maria Souza`) | Most words after a column name in an error are not values, as in `full_name cannot be resolved` |
+| A name in a table that a tool prints (`full_name \| Maria Souza`, `\| Maria Souza \|`) | Table and column names stand in the same place |
 | A business key in lower case or without its hyphen (`stf-0000123`, `STF_0000123`) | File names, run ids and Spark's error codes look the same |
 | A coordinate in degrees and minutes | The platform does not write any |
 | A CPF with only spaces and no `cpf` before it (`111 444 777 35`) | It looks like a row of counts |
@@ -80,7 +81,7 @@ The review of the finished code found these as well. They are not in the list th
 Filipe approved lines 01 to 74 on 2026-12-27. Line 75 came later, from a real run. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
 
 - **A form that is not here** is not an accepted limit. It goes to [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48), which has to be closed or decided by Filipe before the agent first reads live logs.
-- **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`, and one such as `a, "b` leaves `, "b`.
+- **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`.
 - `business_key`, `PASS=318`, `session.timeout.ms` and the like are no secrets and stay. The last part of a name decides.
 
 The letter says where the form comes from. **S:** the tool's source or manual, read on 2026-12-27: S1 Spark 3.5.1, S2 Trino, S3 Kafka 3.9.0, S4 MinIO, S5 Airflow 3.4.0, S6 PostgreSQL 16. **P:** the platform's own settings and code, in the usual `name=value` form. **G:** a general form of the tool or a client library, not seen in a source or a real log.
