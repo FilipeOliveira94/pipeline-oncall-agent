@@ -6,7 +6,6 @@ when that task has ended, and lets the run go on. A note says what to put back.
 """
 
 import datetime as dt
-import hashlib
 import re
 import time
 from collections.abc import Callable
@@ -14,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from evals.catalogue import Entry
-from evals.produce.files import FaultError, Objects
+from evals.produce.files import FaultError, Objects, digest
 from evals.produce.lab import Lab
 from evals.settings import (
     BronzeCheck,
@@ -28,10 +27,7 @@ from evals.settings import (
 )
 
 REFRESH = "transform_lakehouse"
-STEPS = (
-    *("bronze", "bronze_checks", "silver", "silver_scd2"),
-    *("silver_checks", "stage_quarantine", "dbt_build"),
-)
+BEFORE_BUILD = ("silver_checks", "stage_quarantine")  # After these, dbt is the next in Trino.
 BUILD = "dbt-build"
 TRIES = 3  # Of a task that writes. A check has one.
 STORE = "minio"
@@ -49,10 +45,10 @@ _clock = time.monotonic
 
 @dataclass(frozen=True, slots=True)
 class StepFault:
-    # Whether the failure is in place, whatever the run did.
-    in_place: Callable[[Entry, Lab, Note], None]
     # Whether the run ended the way the scenario says.
     ended: Callable[[Entry, Lab, str, Note], None]
+    # Whether the failure is in place, whatever the run did. The files are compared anyway.
+    in_place: Callable[[Entry, Lab, Note], None] = lambda entry, lab, note: None
     # The DAG and the task that has to end first. None: the failure is made between two runs.
     after: Callable[[Entry], tuple[str, str]] | None = None
     # New contents for files of the stack's own copy of the platform.
@@ -69,12 +65,14 @@ def prepare(fault: StepFault, entry: Entry, lab: Lab) -> tuple[Note, Objects]:
     note: Note = {"scenario": entry.scenario, "since": dt.datetime.now(dt.UTC).isoformat()}
     if fault.after:
         dag, task = fault.after(entry)
-        run = lab.waiting_run(dag)
-        if run is None:
-            raise FaultError("the DAG has to be paused, with one run that waits")
-        note |= {"dag": dag, "run": run, "task": task}
+        runs = lab.unfinished(dag)
+        if not lab.is_paused(dag) or list(runs.values()) != ["queued"]:
+            raise FaultError("the DAG has to be paused, with one run that waits and no other")
+        note |= {"dag": dag, "run": next(iter(runs)), "task": task}
+    elif lab.unfinished(REFRESH):
+        raise FaultError("a refresh has not ended, and it would use the change")
     changes = fault.files(entry, lab)
-    note["files"] = {path: _hash(content) for path, content in changes.items()}
+    note["files"] = {path: digest(content) for path, content in changes.items()}
     note["before"] = {path: lab.files.read(path)[path].decode() for path in changes}
     return note, changes
 
@@ -112,15 +110,10 @@ def put_back(fault: StepFault, lab: Lab, note: Note) -> None:
 
 
 def _in_place(fault: StepFault, entry: Entry, lab: Lab, note: Note) -> None:
-    for path, digest in note.get("files", {}).items():
-        content = lab.files.read(path).get(path)
-        if content is None or _hash(content) != digest:
+    for path, known in note["files"].items():
+        if digest(lab.files.read(path).get(path)) != known:
             raise FaultError("a file is not as the start left it")
     fault.in_place(entry, lab, note)
-
-
-def _hash(content: bytes | None) -> str:
-    return hashlib.sha256(content or b"").hexdigest()
 
 
 def _hold(lab: Lab, note: Note) -> None:
@@ -168,17 +161,15 @@ def _ended_as(entry: Entry, right: bool, task: str) -> None:
         raise FaultError("the entry names another task than the one that failed")
 
 
-def _failed(entry: Entry, lab: Lab, run: str, error: str, step: str = "", says: str = "") -> None:
-    """One step failed, each time with this error."""
+def _failed(
+    entry: Entry, lab: Lab, run: str, error: str, step: str = BUILD, says: str = ""
+) -> None:
+    """Only this step failed, each time with this error."""
     failed = [one for one in lab.steps(run) if one.status == "failed"]
-    steps = {one.step for one in failed}
-    right = (
-        lab.run_state(REFRESH, run) == "failed"
-        and len(steps) == 1
-        and (not step or steps == {step})
-        and all(one.error == error and re.search(says, one.message or "") for one in failed)
-    )
-    _ended_as(entry, right, f"{REFRESH}.{next(iter(steps), '').replace('-', '_')}")
+    right = lab.run_state(REFRESH, run) == "failed" and {one.step for one in failed} == {step}
+    right = right and {one.error for one in failed} == {error}
+    right = right and all(re.search(says, one.message or "") for one in failed)
+    _ended_as(entry, right, f"{REFRESH}.{step.replace('-', '_')}")
 
 
 def _settings[T](entry: Entry, kind: type[T]) -> T:
@@ -267,7 +258,10 @@ def _type_in_place(entry: Entry, lab: Lab, note: Note) -> None:
 
 
 def _type_ended(entry: Entry, lab: Lab, run: str, note: Note) -> None:
-    _failed(entry, lab, run, "dbt_test_failed", BUILD, r"dbt test column_types_\S+ failed")
+    settings = _settings(entry, TypeChange)
+    _failed(entry, lab, run, "dbt_test_failed")
+    if lab.failed_tests(run) != [("column_types", [f"{settings.schema_}.{settings.model}"])]:
+        raise FaultError("another test failed than the type test of the mart")
 
 
 # --- 9: the object store stops before the landing -------------------------------------
@@ -310,8 +304,8 @@ def _landing_ended(entry: Entry, lab: Lab, run: str, note: Note) -> None:
 
 def _before_rotation(entry: Entry) -> tuple[str, str]:
     dag, _, task = _settings(entry, Rotation).rotated_after_task.partition(".")
-    if dag != REFRESH or task not in STEPS[:-1]:
-        raise FaultError("the password has to change after a step of the daily refresh")
+    if dag != REFRESH or task not in BEFORE_BUILD:
+        raise FaultError("the password has to change right before the Gold build")
     return dag, task
 
 
@@ -374,7 +368,11 @@ def _lost_rows(entry: Entry, lab: Lab, run: str, note: Note) -> None:
 
 
 def _test_failed(entry: Entry, lab: Lab, run: str, note: Note) -> None:
-    _failed(entry, lab, run, "dbt_test_failed", BUILD)
+    settings = _settings(entry, ModelChange)
+    _failed(entry, lab, run, "dbt_test_failed")
+    tests = lab.failed_tests(run)
+    if not tests or any(f"{settings.schema_}.{settings.model}" not in read for _, read in tests):
+        raise FaultError("a test failed that does not read the mart")
 
 
 # --- 17 and 18: rows change between a layer and its check -----------------------------
@@ -424,6 +422,9 @@ def _roll_back(lab: Lab, note: Note) -> None:
         return
     current, parent = lab.snapshot(note["table"])
     if current == note["snapshot"]:
+        # A killed start does not stop its statement, which could still end after this undo.
+        if "changed" not in note:
+            raise FaultError("the change may still arrive; take the stack down instead")
         return
     if parent != note["snapshot"] or current != note.get("changed", current):
         raise FaultError("the table was written since; take the stack down instead")
@@ -440,15 +441,15 @@ def _check_ended(entry: Entry, lab: Lab, run: str, note: Note) -> None:
 
 
 STEP_FAULTS: dict[int, StepFault] = {
-    6: StepFault(_type_in_place, _type_ended, _after("silver_checks"), _other_type),
-    9: StepFault(_store_is_down, _landing_ended, _landing, make=_stop_store, undo=_start_store),
-    14: StepFault(_login_refused, _login_ended, _before_rotation, make=_rotate, undo=_hand_out),
-    15: StepFault(lambda entry, lab, note: None, _lost_rows, files=_other_sql),
-    16: StepFault(lambda entry, lab, note: None, _test_failed, files=_other_sql),
+    6: StepFault(_type_ended, _type_in_place, _after("silver_checks"), _other_type),
+    9: StepFault(_landing_ended, _store_is_down, _landing, make=_stop_store, undo=_start_store),
+    14: StepFault(_login_ended, _login_refused, _before_rotation, make=_rotate, undo=_hand_out),
+    15: StepFault(_lost_rows, files=_other_sql),
+    16: StepFault(_test_failed, files=_other_sql),
     17: StepFault(
-        _rows_changed, _check_ended, _after("bronze"), make=_change_rows, undo=_roll_back
+        _check_ended, _rows_changed, _after("bronze"), make=_change_rows, undo=_roll_back
     ),
     18: StepFault(
-        _rows_changed, _check_ended, _after("silver_scd2"), make=_change_rows, undo=_roll_back
+        _check_ended, _rows_changed, _after("silver_scd2"), make=_change_rows, undo=_roll_back
     ),
 }

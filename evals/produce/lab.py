@@ -15,7 +15,7 @@ from evals.produce.stack import STORE_SERVICE, LandingObjects, Stack, StackError
 
 _PSQL = 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$0"'
 _STATE = "lakehouse_state"
-# These three run in the scheduler's container, with the platform's own code.
+# These run in the scheduler's container, with the platform's own code.
 _TRINO = """
 import json, os, sys
 from open_data_platform.lakehouse.medallion_build import MedallionBuildError, trino_scalar
@@ -33,6 +33,20 @@ for one in load_contracts():
     for field in one.fields if (one.source_id, one.dataset) == (source, table) else ():
         if field.name == column:
             print(json.dumps([field.field_type, field.precision, field.scale]))
+"""
+_FAILED_TESTS = """
+import json, os, sys
+from open_data_platform.lakehouse.medallion_build import run_dir
+target = run_dir(os.environ["ODP_WORK_ROOT"], sys.stdin.read()) / "dbt-target"
+nodes = json.loads((target / "manifest.json").read_text())["nodes"]
+found = []
+for one in json.loads((target / "run_results.json").read_text())["results"]:
+    if one["status"] in ("error", "fail", "runtime error"):
+        node = nodes[one["unique_id"]]
+        read = [nodes[name] for name in node["depends_on"]["nodes"] if name in nodes]
+        kind = (node.get("test_metadata") or {}).get("name", node["resource_type"])
+        found.append([kind, [part["schema"] + "." + part["name"] for part in read]])
+print(json.dumps(found))
 """
 _ROWS_OF_SQL = """
 import os, shutil, subprocess, sys, tempfile
@@ -67,7 +81,6 @@ class Task:
     state: str | None
     tries: int
     queued: str | None
-    start: str | None
     end: str | None
 
 
@@ -122,17 +135,27 @@ class Lab:
         )
         return json.loads(out)
 
-    def waiting_run(self, dag: str) -> str | None:
-        """The one run that waits, of a DAG that is paused."""
+    def is_paused(self, dag: str) -> bool:
+        found = self._rows("airflow", f"SELECT is_paused FROM dag WHERE dag_id = {_text(dag)}")  # noqa: S608
+        return bool(found) and found[0]["is_paused"]
+
+    def unfinished(self, dag: str) -> dict[str, str]:
+        """The state of each run that waits or runs."""
         found = self._rows(
             "airflow",
-            "SELECT run_id FROM dag_run JOIN dag USING (dag_id) WHERE is_paused "  # noqa: S608
-            f"AND state = 'queued' AND dag_id = {_text(dag)}",
+            "SELECT run_id, state FROM dag_run WHERE state IN ('queued', 'running') "  # noqa: S608
+            f"AND dag_id = {_text(dag)}",
         )
-        return found[0]["run_id"] if len(found) == 1 else None
+        return {one["run_id"]: one["state"] for one in found}
 
     def set_paused(self, dag: str, paused: bool) -> None:
-        change = f"UPDATE dag SET is_paused = {paused} WHERE dag_id = {_text(dag)} RETURNING 1"  # noqa: S608
+        """Resumed, a DAG only drains: Airflow ends the runs that it has, makes no new one
+        and then pauses it. Otherwise an ingestion would first catch up on each day.
+        """
+        change = (
+            f"UPDATE dag SET is_paused = {paused}, is_draining = {not paused} "  # noqa: S608
+            f"WHERE dag_id = {_text(dag)} RETURNING 1"
+        )
         if len(self._rows("airflow", "SELECT * FROM done", f"WITH done AS ({change})")) != 1:
             raise StackError("the stack has no such DAG")
 
@@ -140,9 +163,9 @@ class Lab:
         """Pause the DAG if the task waits for its process or runs. One statement."""
         of_task = f"{_of_run(dag, run)} AND task_id = {_text(task)}"
         change = (
-            f"UPDATE dag SET is_paused = true WHERE dag_id = {_text(dag)} AND EXISTS "  # noqa: S608
-            f"(SELECT 1 FROM task_instance WHERE {of_task} AND state IN ('queued', 'running')) "
-            "RETURNING 1"
+            "UPDATE dag SET is_paused = true, is_draining = false "  # noqa: S608
+            f"WHERE dag_id = {_text(dag)} AND EXISTS (SELECT 1 FROM task_instance "
+            f"WHERE {of_task} AND state IN ('queued', 'running')) RETURNING 1"
         )
         found = self._rows(
             "airflow",
@@ -155,7 +178,7 @@ class Lab:
     def tasks(self, dag: str, run: str) -> dict[str, Task]:
         found = self._rows(
             "airflow",
-            "SELECT task_id, state, try_number, queued_dttm, start_date, end_date "  # noqa: S608
+            "SELECT task_id, state, try_number, queued_dttm, end_date "  # noqa: S608
             f"FROM task_instance WHERE {_of_run(dag, run)}",
         )
         return {name: Task(*rest) for name, *rest in (one.values() for one in found)}
@@ -300,6 +323,10 @@ class Lab:
             return None
         kind, precision, scale = json.loads(found)
         return kind if precision is None else f"{kind}({precision},{scale})"
+
+    def failed_tests(self, run: str) -> list[tuple[str, list[str]]]:
+        """What failed in the last dbt build of the run: the kind of test, and its marts."""
+        return [(kind, marts) for kind, marts in json.loads(self._program(_FAILED_TESTS, run))]
 
     def rows_of_sql(self, path: str, sql: bytes) -> int:
         """How many rows this SQL of a model gives now. Compiled in a temporary copy."""

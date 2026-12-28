@@ -5,7 +5,6 @@ stops halfway, or a killed process, can be undone.
 """
 
 import datetime as dt
-import hashlib
 import json
 import os
 import shutil
@@ -26,7 +25,7 @@ from evals.produce.batch import (
     prepare,
     put_back,
 )
-from evals.produce.files import SUCCESS, Fault, FaultError, Objects, Store
+from evals.produce.files import SUCCESS, Fault, FaultError, Objects, Store, digest
 from evals.produce.lab import Lab
 from evals.produce.stack import StackError
 from evals.settings import CONTRACT, TELLING
@@ -136,7 +135,7 @@ class Incidents:
         for number, content in enumerate(before.values()):
             if content is not None:
                 (partial / str(number)).write_bytes(content)
-        hashes = {key: _hash(content) for key, content in before.items()}
+        hashes = {key: digest(content) for key, content in before.items()}
         (partial / "objects.json").write_text(json.dumps(hashes))
         if note is not None:
             _keep(partial, note)
@@ -149,12 +148,12 @@ class Incidents:
             put_back(self.faults[note["scenario"]], self._lab, note)
         hashes: dict[str, str | None] = json.loads((saved / "objects.json").read_text())
         before: Objects = {
-            key: (saved / str(number)).read_bytes() if digest else None
-            for number, (key, digest) in enumerate(hashes.items())
+            key: (saved / str(number)).read_bytes() if known else None
+            for number, (key, known) in enumerate(hashes.items())
         }
         # In the opposite order, so an added version loses its _SUCCESS first.
         store.write(dict(reversed(before.items())))
-        if {key: _hash(content) for key, content in _now(store, before).items()} != hashes:
+        if {key: digest(content) for key, content in _now(store, before).items()} != hashes:
             raise FaultError("an object is not as it was before; the saved copy was kept")
         shutil.rmtree(saved)
 
@@ -170,10 +169,6 @@ def _keep(saved: Path, note: Note) -> None:
     new = saved / f"{NOTE}.new"
     new.write_text(json.dumps(note))
     new.replace(saved / NOTE)
-
-
-def _hash(content: bytes | None) -> str | None:
-    return None if content is None else hashlib.sha256(content).hexdigest()
 
 
 def _refuse_telling(changes: Objects) -> None:

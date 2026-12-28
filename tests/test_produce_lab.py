@@ -19,7 +19,8 @@ TABLE = "bronze.bioguardia_ops__planting_lots"
 SERVICES = ("minio", "airflow-scheduler", "postgres", "trino")
 # Every question and change of the lab, and an answer that the container could give.
 CALLS: dict[str, tuple[Callable[[Lab], Any], Any]] = {
-    "waiting_run": (lambda lab: lab.waiting_run("a_dag"), [{"run_id": "a_run"}]),
+    "is_paused": (lambda lab: lab.is_paused("a_dag"), [{"is_paused": True}]),
+    "unfinished": (lambda lab: lab.unfinished("a_dag"), [{"run_id": "a", "state": "queued"}]),
     "set_paused": (lambda lab: lab.set_paused("a_dag", True), [{"?column?": 1}]),
     "pause_during": (
         lambda lab: lab.pause_during("a_dag", "a_run", "a_task"),
@@ -27,7 +28,7 @@ CALLS: dict[str, tuple[Callable[[Lab], Any], Any]] = {
     ),
     "tasks": (
         lambda lab: lab.tasks("a_dag", "a_run"),
-        [{"task_id": "a", "s": "success", "t": 1, "q": "1", "b": "2", "e": "3"}],
+        [{"task_id": "a", "s": "success", "t": 1, "q": "1", "e": "3"}],
     ),
     "run_state": (lambda lab: lab.run_state("a_dag", "a_run"), [{"state": "failed"}]),
     "runs_since": (lambda lab: lab.runs_since("a_dag", "2026-12-05"), [{"run_id": "a_run"}]),
@@ -52,6 +53,7 @@ CALLS: dict[str, tuple[Callable[[Lab], Any], Any]] = {
         lambda lab: lab.contract_type("bioguardia_ops", "planting_lots", "area_ha"),
         ["decimal", 8, 2],
     ),
+    "failed_tests": (lambda lab: lab.failed_tests("a_run"), [["unique", ["a_schema.a_mart"]]]),
     "rows_of_sql": (lambda lab: lab.rows_of_sql("dbt/models/a/b.sql", b"select 1"), 5),
     "stop": (lambda lab: lab.stop("minio"), None),
     "start": (lambda lab: lab.start("minio"), None),
@@ -141,6 +143,14 @@ def test_a_refused_login_is_told_from_another_failure(docker: Docker, folder: Pa
         lab.logs_in()
     with pytest.raises(StackError, match="statement failed"):
         lab.count(TABLE)
+
+
+def test_a_resumed_dag_makes_no_new_run(docker: Docker, folder: Path) -> None:
+    docker.answer = b"[1]"
+    lab = Lab(Stack(docker, folder))
+    for paused, sent in ((False, b"paused = False, is_draining = True"), (True, b"ing = False")):
+        lab.set_paused("a_dag", paused)
+        assert sent in docker.stdin[-1]
 
 
 def test_a_quote_in_a_name_ends_no_statement(docker: Docker, folder: Path) -> None:

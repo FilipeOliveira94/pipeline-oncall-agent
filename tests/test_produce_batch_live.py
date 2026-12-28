@@ -126,10 +126,12 @@ class Case:
 
     def fails_as_it_should(self, dag: str, before: str, after: str) -> None:
         """Start, the end of the run, check, a neutral log, undo. Prints the gap."""
-        run = self.lab.waiting_run(dag)
-        assert run
+        (run,) = self.lab.unfinished(dag)
+        began = dt.datetime.now(dt.UTC).isoformat()
         self.does("start")
         state = wait(self.lab, dag, run)
+        # No other run: an ingestion that is resumed would catch up on each day.
+        assert (self.lab.unfinished(dag), self.lab.runs_since(dag, began)) == ({}, [run])
         tasks = self.lab.tasks(dag, run)
         note(f"run {state}: { ({name: (one.state, one.tries) for name, one in tasks.items()}) }")
         for step in self.lab.steps(run):
@@ -171,8 +173,7 @@ def land(stack: Stack, day: int) -> None:
 
 def queue_refresh(stack: Stack, lab: Lab) -> str:
     stack.execute(SCHEDULER, "airflow", "dags", "trigger", REFRESH)
-    run = lab.waiting_run(REFRESH)
-    assert run
+    (run,) = lab.unfinished(REFRESH)
     return run
 
 
@@ -232,11 +233,10 @@ def test_16_a_dbt_test_catches_the_change(stack: Stack, lab: Lab, tmp_path: Path
     lab.set_paused(REFRESH, False)
     note(f"run {wait(lab, REFRESH, run)}")
     lab.set_paused(REFRESH, True)
-    for step in lab.steps(run):
-        if step.status == "failed":
-            note(f"{step.step}: {step.error}: {step.message}")
-            # The failure of 6 was in this step too: its undo worked.
-            assert "column_types" not in (step.message or "")
+    tests = lab.failed_tests(run)
+    note(f"failed tests: {tests}")
+    # The failure of 6 was in this step too: its undo worked.
+    assert "column_types" not in dict(tests)
     case.does("check")
     case.is_neutral(REFRESH, run)
     case.does("undo")

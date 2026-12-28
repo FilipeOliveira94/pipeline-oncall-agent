@@ -1,6 +1,7 @@
 """The failures of the batch steps, on a stand-in for the stack."""
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,10 @@ PARAMETERS: dict[int, dict[str, Any]] = {
     18: {"layer": "silver", "table": "planting_lots", "rows_repeated": 3},
 }
 BUILD, OTHER = "dbt-build", "bioguardia_finance.fine_payments"
-FAILED_TEST = "dbt test column_types_some_mart_True__varchar failed with 1 rows"
+OWN_TESTS = {
+    6: [("column_types", ["some_schema.some_mart"])],
+    16: [("unique", ["some_schema.some_mart"]), ("test", ["a.b", "some_schema.some_mart"])],
+}
 
 
 def failed(step: str, error: str, message: str = "") -> Step:
@@ -42,24 +46,15 @@ BRONZE = "bronze checks failed for bioguardia_ops.planting_lots"
 SILVER = BRONZE.replace("bronze", "silver")
 # How the run ends, and other ends that the check has to refuse.
 ENDS: dict[int, tuple[str, list[Step], list[list[Step]]]] = {
-    6: (
-        "failed",
-        [failed(BUILD, "dbt_test_failed", FAILED_TEST)] * 3,
-        [
-            [failed(BUILD, "dbt_test_failed", "dbt test not_null_a failed with 1 rows")],
-            [
-                failed(
-                    BUILD, "dbt_test_failed", FAILED_TEST.replace(" failed", " and 1 more failed")
-                )
-            ],
-            [failed(BUILD, "trino_unavailable")],
-        ],
-    ),
+    6: ("failed", [failed(BUILD, "dbt_test_failed")] * 3, [[failed(BUILD, "trino_unavailable")]]),
     9: ("failed", [], []),
     14: (
         "failed",
         [failed(BUILD, "trino_login")] * 3,
-        [[failed(BUILD, "trino_login"), failed(BUILD, "trino_unavailable")]],
+        [
+            [failed(BUILD, "trino_login"), failed(BUILD, "trino_unavailable")],
+            [failed("dbt-reconcile", "trino_login")],
+        ],
     ),
     15: ("success", [GOOD_BUILD], []),
     16: ("failed", [failed(BUILD, "dbt_test_failed", "a")] * 3, [[failed(BUILD, "dbt_error")]]),
@@ -87,9 +82,17 @@ def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(batch, "_clock", lambda: next(now))
 
 
+def lab_for(number: int | None = None) -> FakeLab:
+    lab = FakeLab()
+    if number in (15, 16):  # Made between two runs.
+        lab.waiting[REFRESH] = {}
+    return lab
+
+
 @pytest.fixture
-def lab() -> FakeLab:
-    return FakeLab()
+def lab(request: pytest.FixtureRequest) -> FakeLab:
+    case = getattr(request.node, "callspec", None)
+    return lab_for(case and case.params.get("number"))
 
 
 @pytest.fixture
@@ -112,6 +115,7 @@ def say(incidents: Incidents, action: str, number: int, seed: int = 5) -> str:
 def finish(lab: FakeLab, number: int, steps: list[Step] | None = None) -> None:
     """The run ends, as the platform's own records would say it."""
     state, right, _ = ENDS[number]
+    lab.broken = list(OWN_TESTS.get(number, []))
     if number in (15, 16):
         lab.later_runs = ["the_next_run"]
         lab.builds.append("the_next_run")
@@ -151,16 +155,15 @@ def test_a_failure_is_absent_then_made_then_found_then_gone(
 
 @pytest.mark.parametrize("number", STEP_FAULTS)
 def test_a_start_or_an_undo_that_is_killed_can_be_undone(
-    incidents: Incidents, lab: FakeLab, number: int, monkeypatch: pytest.MonkeyPatch
+    incidents: Incidents, lab: FakeLab, number: int
 ) -> None:
     """At each change. The stand-in then answers nothing, so nothing undoes itself."""
     assert say(incidents, "start", number) == "ok"
-    in_start = len(lab.changes)
+    in_start = list(lab.changes)
     say(incidents, "undo", number)
-    in_undo = len(lab.changes) - in_start
-    for action, limits in (("start", in_start), ("undo", in_undo)):
-        for limit in range(limits):
-            fresh = FakeLab()
+    for action, changes in (("start", in_start), ("undo", lab.changes[len(in_start) :])):
+        for limit, name in enumerate(changes):
+            fresh = lab_for(number)
             object.__setattr__(incidents, "lab", fresh)
             before = fresh.state()
             if action == "undo":
@@ -168,8 +171,31 @@ def test_a_start_or_an_undo_that_is_killed_can_be_undone(
             fresh.limit = len(fresh.changes) + limit
             assert say(incidents, action, number) == "failed: ConnectionError"
             fresh.revive()
+            if name.startswith("wrote"):  # The statement was sent, and could still arrive.
+                assert "may still arrive" in say(incidents, "undo", number)
+                shutil.rmtree(incidents.saved)
+                continue
             assert say(incidents, "undo", number) == "ok", (action, limit)
             assert fresh.state() == before, (action, limit)
+
+
+@pytest.mark.parametrize("number", [17, 18])
+def test_a_change_that_arrived_after_the_start_was_killed_is_undone(
+    incidents: Incidents, lab: FakeLab, number: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before, write_rows = lab.state(), lab._write
+
+    def write_and_die(table: str, rows: list[Any]) -> None:
+        write_rows(table, rows)
+        lab.limit = len(lab.changes)
+        lab._change("next")
+
+    monkeypatch.setattr(lab, "_write", write_and_die)
+    assert say(incidents, "start", number) == "failed: ConnectionError"
+    lab.revive()
+    assert lab.state() != before
+    assert say(incidents, "undo", number) == "ok"
+    assert lab.state() == before
 
 
 @pytest.mark.parametrize("number", STEP_FAULTS)
@@ -202,7 +228,11 @@ SPOILED: list[tuple[int, str, Callable[[FakeLab], Any]]] = [
     (15, "as many rows", lambda lab: setattr(lab, "mart_rows", 10)),
     (15, "still has to build", lambda lab: setattr(lab, "waits", True)),
     (15, "weekly", lambda lab: setattr(lab, "reconciled", True)),
+    (6, "another test", lambda lab: lab.broken.append(("not_null", ["some_schema.some_mart"]))),
+    (6, "another test", lambda lab: lab.broken.append(("column_types", ["some_schema.other"]))),
     (16, "no build has used", lambda lab: lab.later_runs.clear()),
+    (16, "does not read", lambda lab: lab.broken.append(("unique", ["some_schema.other"]))),
+    (16, "does not read", lambda lab: lab.broken.clear()),
     (17, "number of rows", lambda lab: lab.rows[f"bronze.{LOTS}"].pop()),
     (17, "check is not open", lambda lab: lab.open.clear()),
     (18, "number of rows", lambda lab: lab.rows[f"silver.{LOTS}"].pop()),
@@ -221,9 +251,16 @@ def test_a_failure_that_is_no_longer_in_place_is_noticed(
     assert says in say(incidents, "check", number)
 
 
-REFUSED: list[tuple[int, str, Callable[[FakeLab], Any]]] = [
-    *((n, "has to be paused", lambda lab: lab.waiting.clear()) for n in (6, 9, 14, 17, 18)),
+# The stack is not as the failure needs it, or the settings name what the platform lacks.
+REFUSED: list[tuple[int, str, Callable[[FakeLab], Any] | dict[str, Any]]] = [
+    *(
+        (n, "has to be paused", lambda lab: [one.clear() for one in lab.waiting.values()])
+        for n in (6, 9, 14, 17, 18)
+    ),
     (17, "has to be paused", lambda lab: lab.paused.update({REFRESH: False})),
+    (17, "has to be paused", lambda lab: lab.waiting[REFRESH].update(a_run="running")),
+    (17, "has to be paused", lambda lab: lab.waiting[REFRESH].update(other="queued")),
+    (15, "has not ended", lambda lab: lab.waiting[REFRESH].update(other="queued")),
     (14, "ended already", lambda lab: lab.at.update({REFRESH: (5, "queued")})),
     (17, "did not end well", lambda lab: lab.outcomes.update(bronze="up_for_retry")),
     (9, "log", lambda lab: setattr(lab, "logs_saved", False)),
@@ -235,43 +272,31 @@ REFUSED: list[tuple[int, str, Callable[[FakeLab], Any]]] = [
     (17, "check is not open", lambda lab: lab.open.clear()),
     (17, "number of rows", lambda lab: lab.open.update({f"bronze.{LOTS}": 99})),
     (18, "check is not open", lambda lab: lab.open.clear()),
+    (6, "would not fail", {"new_type": "decimal(8,2)"}),
+    (6, "no such column", {"column": "no_such"}),
+    (6, "no such column", {"model": "no_such"}),
+    (6, "no such column", {"model_column": "no_such"}),
+    (6, "no such table", {"table": "no_such"}),
+    (14, "right before", {"rotated_after_task": "other_dag.silver_checks"}),
+    (14, "right before", {"rotated_after_task": f"{REFRESH}.silver"}),
+    (15, "good builds", {"good_builds_before": 2}),
+    (17, "fewer rows", {"rows_removed": 10}),
+    (18, "fewer rows", {"rows_repeated": 10}),
 ]
 
 
-@pytest.mark.parametrize(("number", "says", "spoil"), REFUSED)
+@pytest.mark.parametrize(("number", "says", "wrong"), REFUSED)
 def test_a_start_that_cannot_work_is_refused_and_leaves_nothing(
-    incidents: Incidents, lab: FakeLab, number: int, says: str, spoil: Callable[[FakeLab], Any]
+    incidents: Incidents, lab: FakeLab, number: int, says: str, wrong: Any
 ) -> None:
-    spoil(lab)
+    if isinstance(wrong, dict):
+        change(incidents, number, **wrong)
+    else:
+        wrong(lab)
     before = lab.state()
     assert says in say(incidents, "start", number)
-    lab.paused[REFRESH] = before[1][REFRESH]
     assert lab.state() == before
     assert not incidents.saved.exists() or not list(incidents.saved.iterdir())
-
-
-@pytest.mark.parametrize(
-    ("number", "parameters", "says"),
-    [
-        (6, {"new_type": "decimal(8,2)"}, "would not fail"),
-        (6, {"column": "no_such"}, "no such column"),
-        (6, {"model": "no_such"}, "no such column"),
-        (6, {"model_column": "no_such"}, "no such column"),
-        (6, {"table": "no_such"}, "no such table"),
-        (14, {"rotated_after_task": "other_dag.silver"}, "daily refresh"),
-        (14, {"rotated_after_task": f"{REFRESH}.dbt_build"}, "daily refresh"),
-        (15, {"good_builds_before": 2}, "good builds"),
-        (17, {"rows_removed": 10}, "fewer rows"),
-        (18, {"rows_repeated": 10}, "fewer rows"),
-    ],
-)
-def test_settings_that_the_platform_does_not_have_are_refused(
-    incidents: Incidents, lab: FakeLab, number: int, parameters: dict[str, Any], says: str
-) -> None:
-    before = lab.state()
-    change(incidents, number, **parameters)
-    assert says in say(incidents, "start", number)
-    assert lab.state() == before
 
 
 @pytest.mark.parametrize(
@@ -358,7 +383,7 @@ def test_a_kept_aside_failure_shows_only_its_id_and_the_result(
         incidents.store, incidents.places, {**FAULTS, **missing}, incidents.saved, FakeLab()
     )
     for number in PARAMETERS:
-        lab = FakeLab()
+        lab = lab_for(number)
         object.__setattr__(whole, "lab", lab)
         assert say(whole, "check", number, seed=6) == "failed"
         assert say(whole, "start", number, seed=6) == "ok"

@@ -69,12 +69,13 @@ class FakeLab:
         self.files = Bucket({name: text.encode() for name, text in FILES.items()})
         self.files_write = self.files.write
         self.files.write = lambda changes: self._change("files") or self.files_write(changes)
-        self.waiting: dict[str, str] = dict.fromkeys(TASKS, "a_run")
+        self.waiting = {dag: {"a_run": "queued"} for dag in TASKS}
         self.paused = dict.fromkeys(TASKS, True)
         self.at: dict[str, tuple[int, str]] = dict.fromkeys(TASKS, (0, "scheduled"))
         self.outcomes: dict[str, str] = {}  # Of the task that ends in another way.
         self.states: dict[str, str] = {}  # Of the runs that ended.
         self.said: dict[str, list[Step]] = {}
+        self.broken: list[tuple[str, list[str]]] = []  # The dbt tests that failed.
         self.later_runs: list[str] = []
         self.builds: list[str] = ["an_old_run"]
         day = [("2026-12-05-v1", n) for n in range(5)] + [("2026-12-05-v2", n) for n in range(9)]
@@ -131,8 +132,11 @@ class FakeLab:
             elif number + 1 < len(TASKS[dag]) and state in ("success", "skipped"):
                 self.at[dag] = number + 1, "queued"
 
-    def waiting_run(self, dag: str) -> str | None:
-        return self.waiting.get(dag) if self.paused.get(dag) else None
+    def is_paused(self, dag: str) -> bool:
+        return self.paused[dag]
+
+    def unfinished(self, dag: str) -> dict[str, str]:
+        return self.waiting[dag]
 
     def set_paused(self, dag: str, paused: bool) -> None:
         self._change("paused" if paused else "resumed")
@@ -154,7 +158,7 @@ class FakeLab:
         for n, name in enumerate(TASKS[dag]):
             now = "success" if n < number else state if n == number else None
             queued = f"{n}0" if now and now != "scheduled" else None
-            made[name] = Task(now, 3 if now == "failed" else 1, queued, f"{n}1", f"{n}2")
+            made[name] = Task(now, 3 if now == "failed" else 1, queued, f"{n}2")
         return made
 
     def run_state(self, dag: str, run: str) -> str | None:
@@ -229,6 +233,9 @@ class FakeLab:
         found = dict(line.strip().split(": ") for line in lines[:3] if ": " in line)
         size = f"({found['precision']},{found['scale']})" if "precision" in found else ""
         return found["type"] + size
+
+    def failed_tests(self, run: str) -> list[tuple[str, list[str]]]:
+        return self.broken
 
     def rows_of_sql(self, path: str, sql: bytes) -> int:
         assert sql == FILES[SQL].encode()  # The old text, not the one that is there now.
