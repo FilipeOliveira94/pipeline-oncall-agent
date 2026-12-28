@@ -17,7 +17,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 
 ```text
 incidents/INC-3fa2/evidence/            what the agent may read
-  incident.json                         id, format version, moment of the recording, platform version
+  incident.json                         id, format version, moment of the recording, platform version, absent tables
   airflow_runs.jsonl                    one line per run
   airflow_tasks.jsonl                   one line per task attempt
   logs.jsonl                            one line per log file: its task attempt or service, total lines
@@ -38,6 +38,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - The incident id says nothing about the incident, and is the name of the folder.
 - An evidence id is the file and the line: `step_runs:3`, `logs/dbt_build-1:4`. Live mode uses the same `<source>:<key>` shape.
 - An empty file means that there was nothing. A missing file is an error, and so is an unknown file or field. A link is refused.
+- `tables_absent` in `incident.json` names the tables of the run log and of the findings that the platform did not have. Without it, a table that was never built would look like one with nothing in it.
 - A service start can have several log files, such as one per hour. They stand in `logs.jsonl` in the order of time, and are read as one log.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
@@ -230,7 +231,7 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | Airflow runs and tasks | Settled | A run is `dag_id` and `run_id`, because run ids repeat between DAGs |
 | `dataset_runs`, `extract_coverage`, `telemetry_landing`, `telemetry_offsets`, `step_runs` without the fields below | Settled | A `step_runs` row does not name its DAG or source |
 | `manifest_nodes` | Settled | `manifest_nodes()` in [`gate.py`](../src/pipeline_oncall_agent/gate.py) takes these fields from the raw manifest and drops the rest |
-| `finding_counts` | Settled | `check` is the finding table's `check_name`, or its `issue_class` where it has none. `table` is its `source_dataset`. Some tables have no date |
+| `finding_counts` | Settled | `check` is the finding table's `check_name`, or its `issue_class` where it has none. `table` is its `source_dataset`. Some tables have no date. Check and reason are plain codes, and the table is `<source>.<table>`. Any other text could be a row value, so it is written as `not_a_code` and still counts |
 | `run_label` | Settled | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
 | The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |

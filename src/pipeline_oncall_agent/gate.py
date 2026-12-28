@@ -116,11 +116,15 @@ class Gate:
         repo = self._folders[Source.REPO]
         # The loader lists the folder, so a link above it is refused first.
         self.read(Source.REPO, f"incidents/{self._incident_id}/evidence/incident.json")
-        return load_evidence(
+        evidence = load_evidence(
             repo / "incidents",
             self._incident_id,
             read=lambda path, _: self.read(Source.REPO, path.relative_to(repo).as_posix()),
         )
+        # A misspelt name would make a table that is not there look like an empty one.
+        if set(evidence.info.tables_absent) - {*RUN_TABLES, *FINDING_TABLES}:
+            raise FormatError("incident.json: tables_absent: is not a table of the allowlist")
+        return evidence
 
 
 def manifest_nodes(text: str) -> tuple[ManifestNode, ...]:

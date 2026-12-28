@@ -35,6 +35,15 @@ With the plan of POA-9, of 2026-12-27:
 - **Both backends give the same fields.** A start of a service is only its source, without the line count that a recording has, because counting live would mean reading every file.
 - **The live side is tested against stand-ins** (`tests/platform_standin.py`), filled from the recorded incidents, so both backends have to give the same content. POA-14 has the checks for the real stack.
 
+With the plan of POA-12, of 2026-12-27:
+
+- **POA-12 is two PRs:** the methods and the recorded side first; then the live side, with `psycopg[binary]` as a new dependency for PostgreSQL. Trino gets a small client of our own over `httpx2`, because it only has to run eight fixed statements.
+- **A gap has the id of the row before it.** A missing date or hour has no record of its own, and a claim needs an id to cite.
+- **A missing date is not called late.** When a landing is due is not in the run log, so the result says that the window ended and did not land.
+- **A question that makes no sense is an error before any source is asked,** with the allowed values, so a recording and the live platform refuse the same ones.
+- **A check, reason or table of a finding is a plain code or `not_a_code`.** The platform copies some reasons from files, so they are free text. A single lower-case word still passes: a closed list would break when the platform adds a reason.
+- **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends. The redaction and this cut both see the whole text, and only what both would show is kept. Not every form is found: `select price-cost from staff`, without a schema, stays.
+
 With the plan of POA-10, of 2026-12-27:
 
 - **A quoted text is taken out unless it is known to be a name,** such as a table, a type, a date or a path. Spark, Trino, dbt and PostgreSQL quote row values, so a list of bad words would keep falling behind. The price is that a harmless quoted word is sometimes lost.

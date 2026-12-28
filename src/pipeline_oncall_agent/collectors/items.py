@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +20,19 @@ class Record:
     id: str
     link: str
     fields: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    """A line of a recording, or the same from the live platform, before it is a record."""
+
+    id: str
+    link: str
+    data: Any
+
+    def record(self, **more: object) -> Record:
+        fields = self.data.model_dump(mode="json", by_alias=True)
+        return Record(self.id, self.link, {**fields, **more})
 
 
 @dataclass(frozen=True, slots=True)

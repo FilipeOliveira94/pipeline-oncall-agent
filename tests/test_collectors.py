@@ -1,5 +1,6 @@
 """The interface of the collectors, over a recording."""
 
+import datetime as dt
 import json
 import shutil
 from collections.abc import Callable
@@ -9,8 +10,9 @@ import pytest
 from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.base import MAX_LINE, Collectors, Found, RawLine
-from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result
+from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.recorded import Recorded
+from pipeline_oncall_agent.collectors.tables import TABLES
 from pipeline_oncall_agent.conversation import Conversation
 from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
 from pipeline_oncall_agent.gate import Gate, Refused
@@ -169,6 +171,29 @@ class Stub:
         ]
         return Found(RawLine(f"l:{n}", "link", text) for n, text in enumerate(texts, start=1))
 
+    def now(self) -> dt.datetime:
+        return dt.datetime(2026, 12, 27, tzinfo=dt.UTC)
+
+    def rows(self, kind: str, *_: object, **__: object) -> Found[Row]:
+        """The row of the test incident, with the text in one field, past the format's check."""
+        row = getattr(Gate(FIXTURES, "INC-0001").evidence(), kind)[0]
+        field = {
+            "step_runs": "error_message", "dataset_runs": "mode", "finding_counts": "reason",
+            "extract_coverage": "execution_id", "manifest_nodes": "resource_type",
+        }.get(kind, "dataset")  # fmt: skip
+        changed = row.model_copy(update={field: self.text})
+        return Found([Row("r:1", "link", changed)], 1)
+
+    def manifest(self) -> Found[Row]:
+        row = Gate(FIXTURES, "INC-0001").evidence().manifest_nodes[1]
+        return Found([Row("r:1", "link", row.model_copy(update={"columns": (self.text,)}))], 1)
+
+    def findings(self) -> Found[Row]:
+        return self.rows("finding_counts")
+
+    def absent_tables(self) -> tuple[str, ...]:
+        return (self.text,)
+
 
 # Each way out of the collectors. A new one has to be added here.
 WAYS_OUT: dict[str, Callable[[Collectors], object]] = {
@@ -177,6 +202,19 @@ WAYS_OUT: dict[str, Callable[[Collectors], object]] = {
     "service_logs": lambda c: c.service_logs("s"),
     "read_log": lambda c: c.read_log(DBT, search="x"),
     "log_lines": lambda c: list(c.log_lines(DBT)),
+    "step_runs": lambda c: c.step_runs(),
+    "dataset_runs": lambda c: c.dataset_runs(),
+    "missing_dates": lambda c: c.missing_dates(),
+    "stream_landing": lambda c: c.stream_landing(),
+    "stream_offsets": lambda c: c.stream_offsets(),
+    "lineage": lambda c: c.lineage("bioguardia_operations.mart_bioguardia_patrol_coverage"),
+    "finding_counts": lambda c: c.finding_counts(),
+    "records": lambda c: [
+        *(record for kind in TABLES for record in c.records(kind)),
+        *c.records("manifest_nodes"),
+        *c.records("finding_counts"),
+    ],
+    "absent_tables": lambda c: c.absent_tables(),
 }
 
 
@@ -322,6 +360,9 @@ def test_records_stop_at_the_limits_and_say_so() -> None:
     assert Collectors(Stub(count=120, text="x" * 3000), more).list_runs().left_out == ()
 
 
+NEED_A_RUN = ("list_runs", "run_states", "service_logs", "read_log", "log_lines")
+
+
 def everything(root: Path, incident_id: str) -> str:
     """All that the collectors give for an incident."""
     collectors = recorded(incident_id, root)
@@ -334,7 +375,8 @@ def everything(root: Path, incident_id: str) -> str:
             names = ("dag_id", "run_id", "task_id", "try_number")
             source = TaskSource(kind="task", **{name: task.fields[name] for name in names})
             results.append(collectors.read_log(source, search="CANARY"))
-    return repr([*results, collectors.read_log(STREAM)])
+    others = [ask(collectors) for name, ask in WAYS_OUT.items() if name not in NEED_A_RUN]
+    return repr([*results, collectors.read_log(STREAM), *others])
 
 
 def test_the_canary_of_another_incident_and_of_the_answers_is_in_no_result(
@@ -344,8 +386,14 @@ def test_the_canary_of_another_incident_and_of_the_answers_is_in_no_result(
     for file in (incidents / "evals").rglob("*.json"):
         file.write_text(SECRET)
     edit(incidents, "INC-0002", "logs/bronze-1.log", lambda text: text.replace("step", SECRET))
+    planted = f'"error_message": "{SECRET}-row"'
+    edit(
+        incidents, "INC-0002", "step_runs.jsonl",
+        lambda text: text.replace('"error_message": null', planted),
+    )  # fmt: skip
     assert SECRET not in everything(incidents, "INC-0001")
-    assert SECRET in everything(incidents, "INC-0002")
+    other = everything(incidents, "INC-0002")
+    assert SECRET in other.replace(f"{SECRET}-row", "") and f"{SECRET}-row" in other
 
 
 def test_a_recording_is_read_only_through_the_gate() -> None:
