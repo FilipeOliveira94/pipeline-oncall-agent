@@ -10,7 +10,7 @@ import pytest
 from test_collectors import FIXTURES, NEED_A_RUN, RUN, WAYS_OUT, recorded
 from test_redact import VALUES
 
-from pipeline_oncall_agent.collectors.base import BadQuestion, Collectors
+from pipeline_oncall_agent.collectors.base import MAX_TEXT, BadQuestion, Collectors
 from pipeline_oncall_agent.collectors.gaps import gaps
 from pipeline_oncall_agent.collectors.graph import related
 from pipeline_oncall_agent.collectors.items import Limits, Result
@@ -459,6 +459,16 @@ def test_a_long_table_stops_at_the_limits_and_says_so(root: Path) -> None:
     assert write(root, "step_runs", message).step_runs().left_out == (
         "1 texts are cut at 1,000 characters",
     )
+
+
+@pytest.mark.parametrize("text", ["x " * 6000, "select a, " * 200_000, "KeyError: 'a b " * 6000])
+def test_a_very_long_text_is_cut_before_the_cleaning(root: Path, text: str) -> None:
+    (record,) = write(root, "step_runs", {"error_message": text}).records("step_runs")
+    assert 0 < len(record.fields["error_message"]) < MAX_TEXT
+    if text.startswith("x"):
+        assert record.fields["error_message"].endswith("x [the rest is not shown]")
+    (again,) = write(root, "step_runs", record.fields).records("step_runs")
+    assert again.fields == record.fields
 
 
 def test_what_stopped_long_ago_is_not_cut_off_behind_the_rest(root: Path) -> None:

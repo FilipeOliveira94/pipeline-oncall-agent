@@ -20,7 +20,12 @@ from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, R
 from pipeline_oncall_agent.collectors.logs import pick, read_line
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
-from pipeline_oncall_agent.collectors.tables import TABLES
+from pipeline_oncall_agent.collectors.tables import (
+    NO_FINDING,
+    NO_FINDING_TABLE,
+    TABLES,
+    newest_finding_first,
+)
 from pipeline_oncall_agent.evidence import (
     NOT_A_CODE,
     AirflowRun,
@@ -36,6 +41,8 @@ from pipeline_oncall_agent.schema import Strict
 # the cut can be in the middle of a value.
 MAX_LINE = 100_000
 _DROPPED_AT_A_CUT = 1_000
+# The same for a text in a record. The time that the cleaning takes grows faster than the text.
+MAX_TEXT = 10_000
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
 
@@ -76,6 +83,14 @@ class Found[T]:
     # Whole tables that are not there, and whether that is why there is nothing.
     absent: tuple[str, ...] = ()
     not_there: bool = False
+
+
+def found_counts(rows: list[Row], absent: tuple[str, ...]) -> Found[Row]:
+    """The findings of every table that is there, and ``absent`` ones, in both backends."""
+    none = set(FINDING_TABLES) <= set(absent)
+    missing = None if rows else NO_FINDING_TABLE if none else NO_FINDING
+    rows = sorted(rows, key=lambda row: newest_finding_first(row.data))
+    return Found(rows, len(rows), (), missing, absent, not_there=none)
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,7 +323,7 @@ class Collectors:
         return self._result(Found(records, len(records), tuple(notes), missing))
 
     def records(self, kind: str) -> Iterator[Record]:
-        """Every row of one file of a recording, clean and whole.
+        """Every row of one file of a recording, clean, and whole but for a text over ``MAX_TEXT``.
         For the recorder, not for a model.
 
         What is not there, or may not be shown, is a ``LookupError``, so no row is lost in
@@ -414,6 +429,9 @@ class Collectors:
         """Clean and without SQL. Either step can take what the other one needs to find a value
         or a statement, so both see the whole text, and what both would show is kept. Until
         nothing changes, because a recording is cleaned when it is written and when it is read."""
+        if len(text) > MAX_TEXT:
+            start = self._clean_text(text[:MAX_TEXT])[:-_DROPPED_AT_A_CUT]
+            return self._clean_text(f"{start.rstrip()} [the rest is not shown]".strip())
         for _ in range(_MOST_ROUNDS):
             clean, cut = self._clean(text), without_sql(text)
             if cut != text:
