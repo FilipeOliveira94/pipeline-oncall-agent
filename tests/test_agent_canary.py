@@ -111,7 +111,7 @@ def test_a_tool_takes_no_path() -> None:
 
 def test_the_agent_cannot_read_live_logs_or_databases() -> None:
     """Until POA-48 is closed or decided by Filipe. POA-17 changes this test."""
-    code = "import sys, pipeline_oncall_agent.cli, evals.arms; print(*sys.modules)"
+    code = "import sys, pipeline_oncall_agent.cli, evals.run; print(*sys.modules)"
     loaded = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], cwd=SRC.parent, capture_output=True, text=True, check=True
     ).stdout.split()
@@ -122,10 +122,11 @@ def test_the_agent_cannot_read_live_logs_or_databases() -> None:
     readers = {package / f"collectors/{name}.py" for name in LIVE_READERS - CLIENTS}
     files = set(package.rglob("*.py"))
     assert readers < files and package / "diagnosis/tools.py" in files
-    for file in files - readers:
+    runner = {SRC.parent / f"evals/{name}.py" for name in ("arms", "runner", "run")}
+    for file in files - readers | runner:
         found = {part for name in names(file.read_text()) for part in name.split(".")}
-        if file == package / "answer.py":  # They are parts of the platform in an answer.
-            found -= {"postgres", "trino"}
-        # A new live reader has to be in the list above.
-        client = {"httpx2"} if file.parent.name == "collectors" else set()
+        if file.name == "answer.py" and "collectors" not in found:
+            found -= {"postgres", "trino"}  # As parts of the platform in an answer.
+        # Only the model's client uses the network. A new live reader has to be in the list above.
+        client = {"httpx2"} if file.parent.name != "model" else set()
         assert not (LIVE_READERS | client) & found, file.name
