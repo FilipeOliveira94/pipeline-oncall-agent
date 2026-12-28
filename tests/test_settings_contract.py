@@ -226,5 +226,5 @@ def test_ready_names_what_is_wrong_in_a_public_entry(
 
 def test_the_public_entries_follow_the_contract() -> None:
     entries = [load_entry(path) for path in sorted(Places().public.iterdir())]
-    # Scenario 15 has its change in words until the PR of POA-6's thread rewrites it.
-    assert {one.scenario for one in entries if not follows(one)} <= {15}
+    assert entries
+    assert [one.incident_id for one in entries if not follows(one)] == []
