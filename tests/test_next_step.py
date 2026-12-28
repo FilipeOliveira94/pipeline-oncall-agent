@@ -88,8 +88,9 @@ def test_a_section_that_disappears_is_noticed(copy: Path, cause: str, change: st
         step(cause, platform=copy)
 
 
-def test_a_heading_inside_a_code_block_ends_nothing(copy: Path) -> None:
-    step = ["1. Run:", "", "   ```bash", "## Do not", "   ```", "", "2. Wait."]
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_a_heading_inside_a_code_block_ends_nothing(copy: Path, fence: str) -> None:
+    step = ["1. Run:", "", f"   {fence}bash", "## Do not", f"   {fence}", "", "2. Wait."]
     text = "\n".join(["# A", "", "## Next step", "", *step, "", "## Do not", "", "x", ""])
     (copy / "docs/runbooks/a.md").write_text(text)
     assert section(Gate(copy, "INC-0001", copy), "a", "Next step") == step

@@ -63,7 +63,7 @@ def section(gate: Gate, name: str, heading: str) -> list[str]:
     found: list[str] = []
     times, wanted, in_code = 0, False, False
     for line in lines_of(gate.read(Source.PLATFORM_DOCS, path)):
-        if line.lstrip().startswith("```"):
+        if line.lstrip().startswith(("```", "~~~")):
             in_code = not in_code
         if line.startswith("## ") and not in_code:
             wanted = line == f"## {heading}"

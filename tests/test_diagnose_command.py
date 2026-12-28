@@ -139,6 +139,24 @@ def test_a_runbook_cannot_draw_on_the_terminal_or_pose_as_the_answer(
     ]
 
 
+def test_a_runbook_that_cannot_be_read_does_not_hide_the_answer(
+    diagnose, monkeypatch, tmp_path
+) -> None:
+    runbooks = tmp_path / "docs/runbooks"
+    monkeypatch.setattr(saved, "PLATFORM", tmp_path)
+    for n in range(3):
+        if n == 1:
+            runbooks.mkdir(parents=True)
+            (runbooks / "memory-or-disk-exhausted.md").write_bytes(b"## Next step\r\n\r\nx\r\n")
+        if n == 2:
+            runbooks.rename(tmp_path / "elsewhere")
+            runbooks.symlink_to(tmp_path / "elsewhere")
+        code, text, files = diagnose(Model(LOOK, ANSWER))
+        assert (code, len(files)) == (0, n + 1)
+        assert "Trino reached its memory limit" in text and "Saved in" in text
+        assert "\nNext step:   not shown. " in text
+
+
 def leave(monkeypatch, usd: str) -> None:
     left = limits.STAGE_LIMITS_USD | {Stage.DRY: Decimal(usd)}
     monkeypatch.setattr(spending, "STAGE_LIMITS_USD", left)
