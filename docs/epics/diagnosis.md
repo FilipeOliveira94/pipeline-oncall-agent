@@ -43,9 +43,9 @@ With the plan of POA-12, of 2026-12-27:
 - **A question that makes no sense is an error before any source is asked,** with the allowed values, so a recording and the live platform refuse the same ones.
 - **A check, reason or table of a finding is a plain code or `not_a_code`.** The platform copies some reasons from files, so they are free text. A single lower-case word still passes: a closed list would break when the platform adds a reason.
 - **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends. The redaction and this cut both see the whole text, and only what both would show is kept. Not every form is found: `select price-cost from staff`, without a schema, stays.
-- **A text over 10,000 characters is cut before the cleaning,** and says so, because the time that the cleaning takes grows faster than the text. A value or a statement can go on behind the cut, so the cleaning also sees the next 6,000 characters, and nothing is shown from a quote on that does not end before the cut.
+- **A text of a record is cleaned as a whole or not shown at all.** Over 100,000 characters, only a note with its length is shown (Filipe, 2026-12-28), because a part of a text can hold half of a value that no rule recognises. The cut to 1,000 characters for the model comes after the cleaning.
 - **The database does the ordering and the cutting,** in the order that a recording has (`collectors/tables.py`), so both backends keep the same rows. Trino counts the findings, and no row of one leaves it.
-- **An answer of Trino that stops before its end is an error,** never a smaller count. The login goes to one address only.
+- **An answer of Trino that stops before its end is an error,** never a smaller count. The login goes to one address only, which must start with `https://`.
 - **The statements run on SQLite in the tests** (`tests/database_standin.py`). That shows what they ask for, not that PostgreSQL and Trino accept them: POA-14 tries that.
 
 With the plan of POA-10, of 2026-12-27:
@@ -71,6 +71,7 @@ In each case the model, the trace and the recording get the value as it was, wit
 | A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
 | An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
 | The rest of a quoted value after a line break in a plain-text log | the second line of a note |
+| A value after a quote that is followed by a space and never closed (accepted on 2026-12-28, on the same condition) | `got ' <name> and more` |
 
 The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
 

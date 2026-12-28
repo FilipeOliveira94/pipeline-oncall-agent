@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from test_redact import VALUES
 
-from pipeline_oncall_agent.collectors.base import MAX_LINE, MAX_TEXT, Collectors, Found, RawLine
+from pipeline_oncall_agent.collectors.base import MAX_LINE, Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.recorded import Recorded
 from pipeline_oncall_agent.collectors.tables import TABLES
@@ -335,7 +335,7 @@ def test_a_cut_does_not_hide_a_value_from_the_cleaning() -> None:
     def clean(text: str) -> str:
         return text.replace(SECRET, "[removed]")
 
-    for start in (995, MAX_TEXT - 5, MAX_LINE - 5):  # Across each of the cuts.
+    for start in (995, MAX_LINE - 5):  # Across each of the two cuts.
         stub = Stub(text="a" * start + SECRET + "b" * 50)
         stub.lines = lambda _, text=stub.text: Found([RawLine("l:1", "link", text)])
         collectors = Collectors(stub, clean=clean)

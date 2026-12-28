@@ -18,7 +18,7 @@ from pipeline_oncall_agent.collectors.gaps import Window, gaps
 from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_of
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.logs import pick, read_line
-from pipeline_oncall_agent.collectors.redact import before_an_open_quote, redact
+from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
 from pipeline_oncall_agent.collectors.tables import (
     NO_FINDING,
@@ -41,10 +41,9 @@ from pipeline_oncall_agent.schema import Strict
 # the cut can be in the middle of a value.
 MAX_LINE = 100_000
 _DROPPED_AT_A_CUT = 1_000
-# Of a text in a record. The time that the cleaning takes grows faster than the text.
-MAX_TEXT = 10_000
-_REST = " [the rest is not shown]"
-_LOOK_AHEAD = 6_000  # The rules with a limit look less far ahead: 5,000 for a SELECT.
+# A longer text of a record is not shown at all: the cleaning would take too long, and a part
+# of it could hold half of a value.
+MAX_TEXT = 100_000
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
 
@@ -325,7 +324,7 @@ class Collectors:
         return self._result(Found(records, len(records), tuple(notes), missing))
 
     def records(self, kind: str) -> Iterator[Record]:
-        """Every row of one file of a recording, clean, and whole but for a text over ``MAX_TEXT``.
+        """Every row of one file of a recording, clean, and whole but for texts over ``MAX_TEXT``.
         For the recorder, not for a model.
 
         What is not there, or may not be shown, is a ``LookupError``, so no row is lost in
@@ -428,35 +427,21 @@ class Collectors:
         return Result(tuple(items), tuple(left_out), missing)
 
     def _clean_text(self, text: str) -> str:
-        """Clean, without SQL and not too long. Until nothing changes, because a recording is
-        cleaned when it is written and when it is read."""
+        """Clean and without SQL. Either step can take what the other one needs to find a value
+        or a statement, so both see the whole text, and what both would show is kept. Until
+        nothing changes, because a recording is cleaned when it is written and when it is read."""
+        size = len(text)
         for _ in range(_MOST_ROUNDS):
-            before, text = text, self._clean_start(text)
-            if text == before:
+            if len(text) > MAX_TEXT:  # Also when the markers made it longer.
+                return f"[a text of {size:,} characters is not shown]"
+            clean, cut = self._clean(text), without_sql(text)
+            if cut != text:
+                both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
+                clean = self._clean(f"{both}{NOT_SHOWN}")
+            if clean == text:
                 return text
+            text = clean
         return "[removed:value]"
-
-    def _clean_start(self, text: str) -> str:
-        if len(text) <= MAX_TEXT:
-            return self._without_values_and_sql(text)
-        # A value or a statement can go on behind the cut. With more of the text it is found,
-        # and what stands before it is in both.
-        room = MAX_TEXT - len(_REST)
-        # Half an escape at the end would hide from the rules that a quoted text goes on.
-        near, far = (text[:end].rstrip("\\") for end in (room, MAX_TEXT + _LOOK_AHEAD))
-        both = _in_both(self._without_values_and_sql(near), self._without_values_and_sql(far))
-        # Two rules wait for an end however far it is: a quoted text, and `with x (a, b) as (`.
-        both = before_an_open_quote(both[:room])
-        both = _in_both(both, without_sql(f"{both}) as ("))
-        return f"{both.rstrip()}{_REST}".strip()
-
-    def _without_values_and_sql(self, text: str) -> str:
-        """Either step can take what the other one needs to find a value or a statement, so
-        both see the whole text, and what both would show is kept."""
-        clean, cut = self._clean(text), without_sql(text)
-        if cut == text:
-            return clean
-        return self._clean(f"{_in_both(clean, self._clean(cut))}{NOT_SHOWN}")
 
     def _clean_fields(
         self, fields: Mapping[str, object], longest: int | None
@@ -479,11 +464,6 @@ class Collectors:
             return value
 
         return {name: go(value) for name, value in fields.items()}, cut
-
-
-def _in_both(one: str, other: str) -> str:
-    """The common start, without a part of a marker at its end."""
-    return re.sub(r"\[[a-z:]*\Z", "", commonprefix([one, other]))
 
 
 def _where(**values: str | None) -> dict[str, tuple[str, ...]]:

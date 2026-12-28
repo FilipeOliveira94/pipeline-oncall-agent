@@ -62,6 +62,8 @@ class Postgres:
             return None
         except psycopg.errors.InsufficientPrivilege:
             what = "refused the read"
+        except psycopg.errors.QueryCanceled:  # By the time limit of the session.
+            what = "stopped the read, which took too long"
         except psycopg.OperationalError:
             what = "refused the login or does not answer"
         except psycopg.Error:

@@ -221,24 +221,17 @@ _COUNT_AFTER = re.compile(r"\s?(?:bytes|rows|records|lines)\b", _I)
 _CLASS = re.compile(r"/?(?:[a-z][a-z0-9]*/){2,}[A-Za-z][A-Za-z0-9]*")  # org/apache/x/S3File
 _TOKEN = re.compile(r"(?<![\w/+.-])[A-Za-z0-9+/]{40,}={0,2}(?![\w/+.-])")
 
-
-def _quotes(open_one: str) -> re.Pattern[str]:
-    """A quoted text, or all from a quote on that does not end and has ``open_one`` after it."""
-    return re.compile(
-        rf"(?:(?<![\w\\])|(?:(?<=\b[bBrRuUeEnNfF])|(?<=\b[bBrRfF]{{2}}))(?!'s\b)"
-        rf"|{_ESCAPE_BEFORE})(?:"
-        r"(?P<quote>['\"`])(?P<text>(?:(?!(?P=quote))[^\\]|\\.|(?P=quote){2})*)(?P=quote)(?!\w)"
-        r"|\\{1,3}(?P<escaped>['\"])"
-        r"(?P<inner>(?:(?!(?P=escaped))[^\\]|\\{3}(?P=escaped)|\\(?!(?P=escaped)).)*)"
-        r"\\?(?P=escaped)"
-        rf"|(?:\\{{1,3}}['\"]|['\"`]){open_one}.*\Z)"
-        r"|(?P<curly>“[^“”]{1,2000}”|‘(?:[^‘’]|’(?=\w)){1,2000}’)",
-        re.DOTALL,
-    )
-
-
-_QUOTE = _quotes(r"(?=\S)")
-_QUOTE_OR_OPEN = _quotes("")
+_QUOTE = re.compile(
+    rf"(?:(?<![\w\\])|(?:(?<=\b[bBrRuUeEnNfF])|(?<=\b[bBrRfF]{{2}}))(?!'s\b)"
+    rf"|{_ESCAPE_BEFORE})(?:"
+    r"(?P<quote>['\"`])(?P<text>(?:(?!(?P=quote))[^\\]|\\.|(?P=quote){2})*)(?P=quote)(?!\w)"
+    r"|\\{1,3}(?P<escaped>['\"])"
+    r"(?P<inner>(?:(?!(?P=escaped))[^\\]|\\{3}(?P=escaped)|\\(?!(?P=escaped)).)*)"
+    r"\\?(?P=escaped)"
+    r"|(?:\\{1,3}['\"]|['\"`])(?=\S).*\Z)"
+    r"|(?P<curly>“[^“”]{1,2000}”|‘(?:[^‘’]|’(?=\w)){1,2000}’)",
+    re.DOTALL,
+)
 # What is quoted after one of these is a value, whatever it looks like.
 _VALUE_BEFORE = re.compile(
     r"\b(?:value|cast|string:|literal|text|token|data|10:|float:|syntax for type [\w ]+:"
@@ -285,14 +278,6 @@ def redact(text: str) -> str:
         if text == before:
             return text
     return "[removed:value]"
-
-
-def before_an_open_quote(text: str) -> str:
-    """For the start of a longer text, where a quote can end in the part that is not there."""
-    for found in _QUOTE_OR_OPEN.finditer(text):
-        if not (found["quote"] or found["escaped"] or found["curly"]):
-            return text[: found.start()]
-    return text
 
 
 def _once(text: str) -> str:

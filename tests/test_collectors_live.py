@@ -598,6 +598,7 @@ def test_trino_is_asked_again_when_it_is_busy_and_read_to_the_end(platform, monk
     ("failure", "message"),
     [
         (psycopg.OperationalError(PLANTED), "refused the login or does not answer"),
+        (psycopg.errors.QueryCanceled(PLANTED), "stopped the read, which took too long"),
         (psycopg.errors.InsufficientPrivilege(PLANTED), "refused the read"),
         (psycopg.errors.UndefinedColumn(PLANTED), "returned an error"),
         (psycopg.DataError(PLANTED), "returned an error"),
