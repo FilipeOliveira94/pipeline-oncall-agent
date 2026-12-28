@@ -30,6 +30,7 @@ from pipeline_oncall_agent.schema import (
 Count = Annotated[int, Field(ge=0)]
 Seconds = Annotated[float, Field(ge=0)]
 Layer = Literal["bronze", "silver", "gold"]
+RunState = Literal["queued", "running", "success", "failed"]
 # The shape, not the list: the platform still adds values.
 ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}"
@@ -52,7 +53,7 @@ class AirflowRun(Strict):
 
     dag_id: Name
     run_id: Name
-    state: Literal["queued", "running", "success", "failed"]
+    state: RunState
     logical_date: AwareDatetime | None
     data_interval_start: AwareDatetime | None
     data_interval_end: AwareDatetime | None

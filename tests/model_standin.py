@@ -64,7 +64,7 @@ class Model(httpx2.BaseTransport):
         self.requests.append(request)
         last = self._again and len(self._answers) == 1
         answer = self._answers[0] if last else self._answers.pop(0)
-        if isinstance(answer, Exception):
+        if isinstance(answer, BaseException):
             raise answer
         if callable(answer):
             return answer(json.loads(request.content))
@@ -72,3 +72,18 @@ class Model(httpx2.BaseTransport):
         return httpx2.Response(
             answer.status_code, headers=dict(answer.headers), content=answer.content
         )
+
+
+def calls(*wanted: tuple[str, Any], stop: str = "tool_use", words: str = "") -> httpx2.Response:
+    """A turn of the model with these tool calls, after a thought and maybe some words."""
+    thought = {"type": "thinking", "thinking": "", "signature": "c2lnbmVk"}
+    blocks: list[dict[str, Any]] = [thought]
+    if words:
+        blocks.append({"type": "text", "text": words})
+    blocks += [
+        {"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": given}
+        for n, (name, given) in enumerate(wanted)
+    ]
+    return httpx2.Response(
+        200, json=json.loads(says().content) | {"content": blocks, "stop_reason": stop}
+    )
