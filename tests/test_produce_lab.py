@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from evals.produce import stack as module
-from evals.produce.lab import Lab
+from evals.produce.lab import Lab, StatementEnded
 from evals.produce.stack import PROJECT, Stack, StackError
 from evals.settings import TELLING
 from tests.lab_standin import CONTRACT, FILES, FakeLab
@@ -141,8 +141,11 @@ def test_a_refused_login_is_told_from_another_failure(docker: Docker, folder: Pa
     docker.answer = b'["trino_unavailable"]'
     with pytest.raises(StackError, match="does not answer"):
         lab.logs_in()
-    with pytest.raises(StackError, match="statement failed"):
-        lab.count(TABLE)
+    for answer, kind in ((["a"], StackError), (["a", "from Trino"], StatementEnded)):
+        docker.answer = json.dumps(answer).encode()
+        with pytest.raises(StackError, match="statement failed") as caught:
+            lab.count(TABLE)
+        assert caught.type is kind
 
 
 def test_a_resumed_dag_makes_no_new_run(docker: Docker, folder: Path) -> None:
@@ -151,6 +154,9 @@ def test_a_resumed_dag_makes_no_new_run(docker: Docker, folder: Path) -> None:
     for paused, sent in ((False, b"paused = False, is_draining = True"), (True, b"ing = False")):
         lab.set_paused("a_dag", paused)
         assert sent in docker.stdin[-1]
+    docker.answer = b'[{"state": "running", "held": true}]'
+    lab.pause_during("a_dag", "a_run", "a_task")
+    assert b"is_paused = true, is_draining = false" in docker.stdin[-1]
 
 
 def test_a_quote_in_a_name_ends_no_statement(docker: Docker, folder: Path) -> None:

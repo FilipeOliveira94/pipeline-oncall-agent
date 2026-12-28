@@ -14,7 +14,7 @@ from typing import Any
 
 from evals.catalogue import Entry
 from evals.produce.files import FaultError, Objects, digest
-from evals.produce.lab import Lab
+from evals.produce.lab import Lab, StatementEnded
 from evals.settings import (
     BronzeCheck,
     LandingOutage,
@@ -396,9 +396,15 @@ def _change_rows(entry: Entry, lab: Lab, note: Note, keep: Keep) -> None:
         "snapshot": lab.snapshot(table)[0],
     }
     keep(note)
-    (lab.remove_last if bronze else lab.repeat_first)(table, execution, number)
+    failure = None
+    try:
+        (lab.remove_last if bronze else lab.repeat_first)(table, execution, number)
+    except StatementEnded as error:
+        failure = error
     note["changed"] = lab.snapshot(table)[0]
     keep(note)
+    if failure:
+        raise failure
 
 
 def _expected(lab: Lab, table: str) -> int | None:

@@ -12,7 +12,7 @@ from evals.produce import batch
 from evals.produce.batch import STEP_FAULTS
 from evals.produce.files import FaultError
 from evals.produce.incident import FAULTS, NOT_YET, Incidents, outcome
-from evals.produce.lab import Step
+from evals.produce.lab import StatementEnded, Step
 from evals.settings import CONTRACT as SETTINGS
 from evals.split import Places
 from tests.lab_standin import CONTRACT, FILES, LOTS, MART, REFRESH, SQL, FakeLab
@@ -177,6 +177,21 @@ def test_a_start_or_an_undo_that_is_killed_can_be_undone(
                 continue
             assert say(incidents, "undo", number) == "ok", (action, limit)
             assert fresh.state() == before, (action, limit)
+
+
+@pytest.mark.parametrize("number", [17, 18])
+def test_a_statement_that_trino_refuses_leaves_nothing(
+    incidents: Incidents, lab: FakeLab, number: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = lab.state()
+
+    def refuse(table: str, rows: list[Any]) -> None:
+        raise StatementEnded("a Trino statement failed")
+
+    monkeypatch.setattr(lab, "_write", refuse)
+    assert say(incidents, "start", number) == "failed: a Trino statement failed"
+    assert lab.state() == before
+    assert not list(incidents.saved.iterdir())
 
 
 @pytest.mark.parametrize("number", [17, 18])

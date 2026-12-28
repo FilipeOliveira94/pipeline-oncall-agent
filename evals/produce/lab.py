@@ -23,6 +23,8 @@ try:
     answer = trino_scalar(sys.stdin.read(), os.environ)
 except MedallionBuildError as error:
     answer = [error.failure_type]
+    if hasattr(error, "error_name"):
+        answer.append("from Trino")
 print(json.dumps(answer))
 """
 _CONTRACT = """
@@ -74,6 +76,10 @@ with tempfile.TemporaryDirectory() as folder:
     query = "SELECT count(*) FROM (\\n" + compiled.read_text() + "\\n) t"
     print(platform.trino_scalar(query, env))
 """
+
+
+class StatementEnded(StackError):
+    """Trino itself says that the statement failed, so it changes nothing later."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +258,8 @@ class Lab:
     def _trino(self, statement: str) -> str:
         answer = json.loads(self._program(_TRINO, statement))
         if isinstance(answer, list):
-            raise StackError("a Trino statement failed")
+            kind = StatementEnded if len(answer) == 2 else StackError
+            raise kind("a Trino statement failed")
         return answer
 
     def newest_execution(self, table: str, day: str) -> str | None:
