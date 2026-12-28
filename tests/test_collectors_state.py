@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from test_collectors import FIXTURES, RUN, recorded
+from test_collectors import FIXTURES, NEED_A_RUN, RUN, WAYS_OUT, recorded
+from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.base import BadQuestion, Collectors
 from pipeline_oncall_agent.collectors.gaps import gaps
@@ -354,6 +355,43 @@ def test_every_item_has_an_id_that_exists_and_a_link(root: Path) -> None:
             assert evidence.has(item.id)
             file, line = item.link.rsplit(":", 1)
             assert (root / file).read_text().splitlines()[int(line) - 1]
+
+
+# The real redaction
+
+
+@pytest.mark.parametrize("way", [way for way in WAYS_OUT if way not in NEED_A_RUN])
+def test_the_redaction_changes_no_id_name_code_count_or_date(root: Path, way: str) -> None:
+    run = "manual__2026-12-20T05:20:00.123456+00:00"
+    old = run.replace(":", "_").replace("+", "_")
+    test = f"test.odp.not_null_{COVERAGE.split('.')[1]}_full_name.5f3a9c1e07"
+    many = 99_912_345_678  # As many digits as a mobile number.
+    write(root, "step_runs", {"run_label": run}, {"run_label": old, "error_type": "trino_x"})
+    write(root, "dataset_runs", {"run_label": run, "rows_read": many, "table_rows": many})
+    write(root, "extract_coverage", window(10, airflow_run_id=run), window(14, row_count=many))
+    write(root, "telemetry_landing", {"last_snapshot_id": 8112233445566778899})
+    write(root, "telemetry_offsets", {"committed_end": many, "batch_id": many})
+    write(root, "finding_counts", {"date": "2026-12-19", "count": many})
+    nodes = folder(root) / "manifest_nodes.jsonl"
+    node = json.loads(nodes.read_text().splitlines()[1])
+    node |= {"unique_id": test, "name": test, "resource_type": "test", "columns": ["cpf"]}
+    nodes.write_text(nodes.read_text() + json.dumps(node) + "\n")
+    absent(root, FINDING_TABLES[0])
+    result = WAYS_OUT[way](recorded(ONE, root))
+    assert result == WAYS_OUT[way](recorded(ONE, root, clean=str))
+    assert getattr(result, "items", result)
+
+
+@pytest.mark.parametrize("value", VALUES)
+def test_no_planted_value_is_in_an_error_or_in_its_recording(root: Path, value: str) -> None:
+    start = "dbt build failed for mart_x: KeyError: "
+    collectors = write(root, "step_runs", {"error_message": f"{start}'{value}'"})
+    (item,) = collectors.step_runs().items
+    (record,) = collectors.records("step_runs")
+    assert value not in repr((item, record))
+    assert item.fields["error_message"].replace("'", "").startswith(f"{start}[removed:")
+    (again,) = write(root, "step_runs", record.fields).records("step_runs")
+    assert again.fields == record.fields == item.fields
 
 
 # No SQL, and the limits

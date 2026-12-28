@@ -21,7 +21,7 @@ incidents/INC-3fa2/evidence/            what the agent may read
   airflow_runs.jsonl                    one line per run
   airflow_tasks.jsonl                   one line per task attempt
   logs.jsonl                            one line per log file: its task attempt or service, total lines
-  logs/<name>.log                       the log text, line by line as the platform stored it
+  logs/<name>.log                       the log text, line by line, with values taken out (see Rules)
   step_runs.jsonl  dataset_runs.jsonl  extract_coverage.jsonl
   telemetry_landing.jsonl  telemetry_offsets.jsonl
   manifest_nodes.jsonl  lineage.jsonl  finding_counts.jsonl
@@ -42,6 +42,7 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - A service start can have several log files, such as one per hour. They stand in `logs.jsonl` in the order of time, and are read as one log.
 - An error names the file, line and field, never the value, which can be a row value. An unknown name is shown only when it looks like a field or file name.
 - Any id of a fact in `supporting.json` proves that fact. So an answer that cites the log and one that cites the run record both count. This gives more generous numbers than a flat list of ids, and the report says so.
+- Texts and log lines have markers such as `[removed:cpf]` where a personal, secret or row value stood. What the rules do not catch, and the condition that all data is synthetic, is in [`epics/diagnosis.md`](epics/diagnosis.md#what-the-redaction-does-not-catch).
 - `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
 - `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. The evaluation report stops when an answer is not the one that an earlier run had and this file does not say why. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
 
@@ -171,6 +172,24 @@ What `settings.parameters` holds. The contract is code, in [`settings.py`](../ev
 A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
 
 `uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
+
+### Making a failure
+
+The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures, scenarios 1 to 5, 7 and 8. POA-33 and POA-34 add the others.
+
+| Command (`uv run python -m evals.produce …`) | Does |
+| --- | --- |
+| `up [--commit <commit>]` | Starts a fresh stack on a commit of the platform (default `origin/main`). Refuses while another stack of the platform runs |
+| `start <id>` | Makes the failure and checks that it took effect. For a defect that the simulator planted, it changes nothing and only checks. If it stops halfway, it undoes itself |
+| `check <id>` | Says whether the failure is in place, and no other problem in the same drops |
+| `undo <id>` | Puts back what `start` changed and compares the hashes |
+| `down` | Removes the stack and its data |
+
+- **Only the throwaway stack.** Its Compose project is always `odp-lab`. Before each action, the scripts look at the project, the label and the volumes of the container, and refuse anything that is not theirs.
+- **Neutral traces.** Names, columns, manifests and commands say nothing about a failure that was made. `start` refuses a change with a telling word.
+- **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
+- **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
+- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until the scripts have all 20 failures. From then on they print the id and `ok` or `failed`. The reason and the saved originals go to the private folder.
 
 ### The kept-aside half
 

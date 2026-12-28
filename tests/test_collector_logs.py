@@ -30,7 +30,8 @@ class Lines:
 
 
 def read(texts: Iterable[str], search: str | None = None, **limits: int) -> LogResult:
-    return Collectors(Lines(texts), Limits(**limits)).read_log(SOURCE, search)
+    # Without the redaction, which test_redact.py has: here only the reading counts.
+    return Collectors(Lines(texts), Limits(**limits), clean=str).read_log(SOURCE, search)
 
 
 def shown(result: LogResult) -> list[int]:
