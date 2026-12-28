@@ -371,7 +371,7 @@ def test_the_redaction_changes_no_id_name_code_count_or_date(root: Path, way: st
     write(root, "extract_coverage", window(10, airflow_run_id=run), window(14, row_count=many))
     write(root, "telemetry_landing", {"last_snapshot_id": 8112233445566778899})
     write(root, "telemetry_offsets", {"committed_end": many, "batch_id": many})
-    write(root, "finding_counts", {"date": "2026-12-19", "count": many})
+    write(root, "finding_counts", {"reason": "not_a_code", "count": many})
     nodes = folder(root) / "manifest_nodes.jsonl"
     node = json.loads(nodes.read_text().splitlines()[1])
     node |= {"unique_id": test, "name": test, "resource_type": "test", "columns": ["cpf"]}
@@ -383,13 +383,22 @@ def test_the_redaction_changes_no_id_name_code_count_or_date(root: Path, way: st
 
 
 @pytest.mark.parametrize("value", VALUES)
-def test_no_planted_value_is_in_an_error_or_in_its_recording(root: Path, value: str) -> None:
-    start = "dbt build failed for mart_x: KeyError: "
-    collectors = write(root, "step_runs", {"error_message": f"{start}'{value}'"})
+@pytest.mark.parametrize(
+    "error",
+    [
+        "KeyError: '{}'",
+        "no row for ‘{} select * from staff’",
+        "the value {} select * from of the type STRING",
+        "Map(full_name -> {} SELECT a, b FROM staff WHERE a = '1')",
+    ],
+)
+def test_no_planted_value_is_in_an_error(root: Path, value: str, error: str) -> None:
+    message = f"dbt build failed for mart_x: {error.format(value)}"
+    collectors = write(root, "step_runs", {"error_message": message})
     (item,) = collectors.step_runs().items
     (record,) = collectors.records("step_runs")
-    assert value not in repr((item, record))
-    assert item.fields["error_message"].replace("'", "").startswith(f"{start}[removed:")
+    assert value not in repr((item, record)) and "FROM" not in repr((item, record))
+    assert item.fields["error_message"].startswith("dbt build failed for mart_x: ")
     (again,) = write(root, "step_runs", record.fields).records("step_runs")
     assert again.fields == record.fields == item.fields
 
@@ -416,6 +425,7 @@ STATEMENTS = [
     "update silver.staff as s set a = 1",
     "delete from silver.staff s where a = 1",
     "select a::text from staff",
+    "select a->>'k' from staff",
 ]
 
 
@@ -437,6 +447,7 @@ def test_a_statement_in_an_error_is_not_shown(root: Path, statement: str) -> Non
         "no table was created from the selected drops",
         "the update of the registry failed: set ODP_X",
         "cannot select run-id 5 from the list: no data",
+        "error in select loop: no data from the broker",
         "Bronze rows differ from the manifest count, with 3 rows as a rest",
     ],
 )

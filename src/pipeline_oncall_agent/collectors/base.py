@@ -11,6 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import islice
+from os.path import commonprefix
 from typing import Any, Protocol, get_args
 
 from pipeline_oncall_agent.collectors.gaps import Window, gaps
@@ -18,7 +19,7 @@ from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_o
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.logs import pick, read_line
 from pipeline_oncall_agent.collectors.redact import redact
-from pipeline_oncall_agent.collectors.sql import without_sql
+from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
 from pipeline_oncall_agent.collectors.tables import TABLES
 from pipeline_oncall_agent.evidence import (
     NOT_A_CODE,
@@ -408,6 +409,15 @@ class Collectors:
         missing = found.missing and self._clean(found.missing)
         return Result(tuple(items), tuple(left_out), missing)
 
+    def _clean_text(self, text: str) -> str:
+        """Clean and without SQL. Either step can take what the other one needs to find a value
+        or a statement, so both see the whole text, and what both would show is kept."""
+        clean, cut = self._clean(text), without_sql(text)
+        if cut == text:
+            return clean
+        both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
+        return self._clean(f"{both}{NOT_SHOWN}")
+
     def _clean_fields(
         self, fields: Mapping[str, object], longest: int | None
     ) -> tuple[dict[str, object], int]:
@@ -419,7 +429,7 @@ class Collectors:
             nonlocal cut
             match value:
                 case str():
-                    text = self._clean(without_sql(value))
+                    text = self._clean_text(value)
                     cut += longest is not None and len(text) > longest
                     return text[:longest]
                 case Mapping():

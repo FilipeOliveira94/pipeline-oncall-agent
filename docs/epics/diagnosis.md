@@ -42,7 +42,7 @@ With the plan of POA-12, of 2026-12-27:
 - **A missing date is not called late.** When a landing is due is not in the run log, so the result says that the window ended and did not land.
 - **A question that makes no sense is an error before any source is asked,** with the allowed values, so a recording and the live platform refuse the same ones.
 - **A check, reason or table of a finding is a plain code or `not_a_code`.** The platform copies some reasons from files, so they are free text. A single lower-case word still passes: a closed list would break when the platform adds a reason.
-- **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends.
+- **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends. The redaction and this cut both see the whole text, and only what both would show is kept.
 
 With the plan of POA-10, of 2026-12-27:
 
