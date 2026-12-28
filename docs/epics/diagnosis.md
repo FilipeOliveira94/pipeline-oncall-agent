@@ -43,7 +43,7 @@ With the plan of POA-12, of 2026-12-27:
 - **A question that makes no sense is an error before any source is asked,** with the allowed values, so a recording and the live platform refuse the same ones.
 - **A check, reason or table of a finding is a plain code or `not_a_code`.** The platform copies some reasons from files, so they are free text. A single lower-case word still passes: a closed list would break when the platform adds a reason.
 - **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends. The redaction and this cut both see the whole text, and only what both would show is kept. Not every form is found: `select price-cost from staff`, without a schema, stays.
-- **A text over 10,000 characters is cut before the cleaning,** and says so, because the time that the cleaning takes grows faster than the text.
+- **A text over 10,000 characters is cut before the cleaning,** and says so, because the time that the cleaning takes grows faster than the text. The cleaning also sees the 6,000 characters behind the cut, so no half of a value or a statement is left.
 - **The database does the ordering and the cutting,** in the order that a recording has (`collectors/tables.py`), so both backends keep the same rows. Trino counts the findings, and no row of one leaves it.
 - **An answer of Trino that stops before its end is an error,** never a smaller count. The login goes to one address only.
 - **The statements run on SQLite in the tests** (`tests/database_standin.py`). That shows what they ask for, not that PostgreSQL and Trino accept them: POA-14 tries that.

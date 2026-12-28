@@ -48,6 +48,8 @@ class Trino:
     ) -> None:
         """The platform's certificate is its own, so its file is given here."""
         self.address = without_login(address).rstrip("/")
+        if not self.address.startswith("https://"):  # The password goes with every request.
+            raise ValueError("the address of Trino must start with https://")
         self._gate = gate
         self._user = user
         trusted = ssl.create_default_context(cafile=certificate)

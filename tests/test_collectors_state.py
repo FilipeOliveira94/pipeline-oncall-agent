@@ -461,12 +461,29 @@ def test_a_long_table_stops_at_the_limits_and_says_so(root: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("text", ["x " * 6000, "select a, " * 200_000, "KeyError: 'a b " * 6000])
-def test_a_very_long_text_is_cut_before_the_cleaning(root: Path, text: str) -> None:
+START = "TrinoUserError: Column 'patrol_id' cannot be resolved"
+
+
+@pytest.mark.parametrize(
+    ("text", "start"),
+    [
+        ("x " * 6000, "x x"),
+        ("select a, " * 200_000, "select a, "),
+        (f"{START}. select patrol_id from silver.patrols where " + "x = 1 and " * 1200, START),  # noqa: S608
+        # Here the rule for a row takes the note on the rest with it.
+        (f"{START}. failing row contains ({'7, ' * 6000}", START),
+        # A statement and a value that start before the cut and end behind it.
+        ("x" * 8000 + " select SECRET, " + "b" * 2800 + " from staff", "xxx"),
+        ("x " * 4500 + "the value " + "SECRET " * 250 + "of the type INT" + " y" * 900, "x x"),
+        # Longer after the cleaning than before it.
+        ("'a b' " * 1600, "[removed:value] [removed:value]"),
+    ],
+)
+def test_a_very_long_text_is_cut_and_keeps_its_start(root: Path, text: str, start: str) -> None:
     (record,) = write(root, "step_runs", {"error_message": text}).records("step_runs")
-    assert 0 < len(record.fields["error_message"]) < MAX_TEXT
-    if text.startswith("x"):
-        assert record.fields["error_message"].endswith("x [the rest is not shown]")
+    shown = record.fields["error_message"]
+    assert shown.startswith(start) and shown.endswith(("[the rest is not shown]", "[removed:row]"))
+    assert len(shown) <= MAX_TEXT and "SECRET" not in shown
     (again,) = write(root, "step_runs", record.fields).records("step_runs")
     assert again.fields == record.fields
 

@@ -58,6 +58,10 @@ class PostgresStandin(Database):
 
     fails: Exception | None = None
 
+    @staticmethod
+    def zone(time: dt.datetime) -> dt.datetime:
+        return time.astimezone(FAR)
+
     def connect(self, **login: object) -> "PostgresStandin":
         assert "default_transaction_read_only=on" in login["options"], "the agent only reads"
         assert login["host"] == "postgres.test" and login["password"]
@@ -82,7 +86,7 @@ class PostgresStandin(Database):
     def fetchall(self) -> list[tuple[object, ...]]:
         def typed(name: str, value: object) -> object:
             if value is not None and _TIME.fullmatch(name):
-                return dt.datetime.fromisoformat(value).astimezone(FAR)
+                return self.zone(dt.datetime.fromisoformat(value))
             if name == "full_rebuild":
                 return bool(value)
             return Decimal(str(value)) if name == "seconds" else value

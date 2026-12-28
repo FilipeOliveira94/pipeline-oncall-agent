@@ -41,8 +41,10 @@ from pipeline_oncall_agent.schema import Strict
 # the cut can be in the middle of a value.
 MAX_LINE = 100_000
 _DROPPED_AT_A_CUT = 1_000
-# The same for a text in a record. The time that the cleaning takes grows faster than the text.
+# Of a text in a record. The time that the cleaning takes grows faster than the text.
 MAX_TEXT = 10_000
+_REST = " [the rest is not shown]"
+_LOOK_AHEAD = 6_000  # More than any rule of the cleaning looks ahead: 5,000 for a SELECT.
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
 
@@ -426,21 +428,31 @@ class Collectors:
         return Result(tuple(items), tuple(left_out), missing)
 
     def _clean_text(self, text: str) -> str:
-        """Clean and without SQL. Either step can take what the other one needs to find a value
-        or a statement, so both see the whole text, and what both would show is kept. Until
-        nothing changes, because a recording is cleaned when it is written and when it is read."""
-        if len(text) > MAX_TEXT:
-            start = self._clean_text(text[:MAX_TEXT])[:-_DROPPED_AT_A_CUT]
-            return self._clean_text(f"{start.rstrip()} [the rest is not shown]".strip())
+        """Clean, without SQL and not too long. Until nothing changes, because a recording is
+        cleaned when it is written and when it is read."""
         for _ in range(_MOST_ROUNDS):
-            clean, cut = self._clean(text), without_sql(text)
-            if cut != text:
-                both = re.sub(r"\[[a-z:]*\Z", "", commonprefix([clean, self._clean(cut)]))
-                clean = self._clean(f"{both}{NOT_SHOWN}")
-            if clean == text:
+            before, text = text, self._clean_start(text)
+            if text == before:
                 return text
-            text = clean
         return "[removed:value]"
+
+    def _clean_start(self, text: str) -> str:
+        if len(text) <= MAX_TEXT:
+            return self._without_values_and_sql(text)
+        # A value or a statement can go on behind the cut. With more of the text it is found,
+        # and what stands before it is in both.
+        room = MAX_TEXT - len(_REST)
+        near, far = text[:room], text[: MAX_TEXT + _LOOK_AHEAD]
+        both = _in_both(self._without_values_and_sql(near), self._without_values_and_sql(far))
+        return f"{both[:room].rstrip()}{_REST}".strip()
+
+    def _without_values_and_sql(self, text: str) -> str:
+        """Either step can take what the other one needs to find a value or a statement, so
+        both see the whole text, and what both would show is kept."""
+        clean, cut = self._clean(text), without_sql(text)
+        if cut == text:
+            return clean
+        return self._clean(f"{_in_both(clean, self._clean(cut))}{NOT_SHOWN}")
 
     def _clean_fields(
         self, fields: Mapping[str, object], longest: int | None
@@ -463,6 +475,11 @@ class Collectors:
             return value
 
         return {name: go(value) for name, value in fields.items()}, cut
+
+
+def _in_both(one: str, other: str) -> str:
+    """The common start, without a part of a marker at its end."""
+    return re.sub(r"\[[a-z:]*\Z", "", commonprefix([one, other]))
 
 
 def _where(**values: str | None) -> dict[str, tuple[str, ...]]:

@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import random
 import re
+import socket
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -294,6 +295,11 @@ def test_no_planted_field_and_no_password_comes_out(platform: Platform) -> None:
             TABLES["step_runs"], {}, None, 1
         )
     assert error.value.__context__ is None  # The real psycopg, and nothing listens there.
+    for address, user in (("/odp", "viewer"), ("host:1", "viewer"), ("host:1/odp", "")):
+        with pytest.raises(ValueError, match="PostgreSQL needs"):
+            Postgres(gate(), address, user, PASSWORD)
+    with pytest.raises(ValueError, match="must start with https://"):
+        Trino(gate(), "http://trino.test:8080", "viewer", PASSWORD)
     with pytest.raises(SourceError, match="MinIO: returned an error") as error:
         Buckets(gate(), "http://CANARY_host", "key", PASSWORD)
     assert error.value.__context__ is None
@@ -605,6 +611,17 @@ def test_postgres_fails_without_its_text(platform: Platform, failure, message: s
     assert error.value.__cause__ is error.value.__context__ is None
 
 
+def test_the_password_goes_to_the_given_address_only(monkeypatch) -> None:
+    with socket.create_server(("127.0.0.2", 0)) as other:
+        other.settimeout(0.2)
+        monkeypatch.setenv("PGHOSTADDR", "127.0.0.2")
+        reader = Postgres(gate(), f"127.0.0.1:{other.getsockname()[1]}/odp", "viewer", PASSWORD)
+        with pytest.raises(SourceError, match="does not answer"):
+            reader.rows(TABLES["step_runs"], {}, None, 1)
+        with pytest.raises(TimeoutError):
+            other.accept()
+
+
 def test_a_row_or_a_manifest_in_another_form_names_no_value(
     platform: Platform, monkeypatch
 ) -> None:
@@ -614,6 +631,10 @@ def test_a_row_or_a_manifest_in_another_form_names_no_value(
     with pytest.raises(FormatError, match="PostgreSQL's answer: status: ") as error:
         collectors.step_runs()
     assert PLANTED not in str(error.value) and error.value.__context__ is None
+    # A time without a zone is not a moment.
+    monkeypatch.setattr(platform.postgres, "zone", lambda time: time.replace(tzinfo=None))
+    with pytest.raises(SourceError, match="PostgreSQL: the answer has an unknown form"):
+        collectors.step_runs()
     platform.objects[MANIFEST] = PLANTED.encode()
     with pytest.raises(FormatError, match="^manifest.json: is not a dbt manifest$"):
         collectors.lineage("a.b")

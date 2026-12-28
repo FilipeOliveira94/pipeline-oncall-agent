@@ -36,8 +36,12 @@ class Postgres:
         parts = urlsplit(f"//{address}")
         self._login = {
             "host": parts.hostname, "port": parts.port, "dbname": parts.path.strip("/"),
-            "user": user, "password": password, "connect_timeout": 5, "options": _SESSION,
+            "user": user, "password": password,
         }  # fmt: skip
+        if not all(self._login.values()):  # libpq would look for them on this computer.
+            raise ValueError("PostgreSQL needs <host>:<port>/<database>, a user and a password")
+        # Empty, or the address in PGHOSTADDR would get the password.
+        self._login |= {"hostaddr": "", "connect_timeout": 5, "options": _SESSION}
 
     def rows(
         self, table: Table, where: Where, before: dt.datetime | None, most: int | None
@@ -105,7 +109,7 @@ def _parsed[M: Strict](model: type[M], row: tuple[Any, ...]) -> M:
 
 def _plain(value: object) -> object:
     match value:
-        case dt.datetime():
+        case dt.datetime() if value.tzinfo:
             return value.astimezone(dt.UTC).isoformat()
         case Decimal():
             return float(value)
