@@ -181,7 +181,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 | --- | --- |
 | `up [--commit <commit>]` | Starts a fresh stack on a commit of the platform (default `origin/main`). Refuses while another stack of the platform runs |
 | `start <id>` | Makes the failure and checks that it took effect. For a defect that the simulator planted, it changes nothing and only checks. If it stops halfway, it undoes itself |
-| `check <id>` | Says whether the failure is in place, and no other problem in the same drops |
+| `check <id>` | Says whether the failure is in place, and no other problem in the same drops. In the batch steps, also whether the run ended the way the entry says |
 | `undo <id>` | Puts back what `start` changed and compares the hashes |
 | `down` | Removes the stack and its data |
 
@@ -191,7 +191,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
 - **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until the scripts have all 20 failures. From then on they print the id and `ok` or `failed`. The reason and the saved originals go to the private folder.
 
-**In the batch steps.** Most of these failures happen between two tasks of one run. `start` holds the run there: it pauses the DAG while the task before the failure runs, waits for that task to end, makes the change and lets the run go on. The states of the run and its tasks do not show the hold, but the times do, a little: in the live run, the next task was queued 2 to 5 seconds after the held one, against 1 second or less in the other runs.
+**In the batch steps.** Most of these failures happen between two tasks of one run. `start` holds the run there: it pauses the DAG while the task before the failure runs, waits for that task to end, makes the change and lets the run go on. The states of the run and its tasks do not show the hold, but the times do, a little: in the live run, the next task was queued 2 to 5 seconds after the held one, against 1 second or less where nothing was held. For scenario 9, that is without the minute that the test itself waits.
 
 | Scenario | Before `start` | Held after | What `start` changes | What `check` wants from the run |
 | --- | --- | --- | --- | --- |
@@ -205,7 +205,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 
 - **The run comes first.** Where a run waits, the DAG has to be paused with that one run queued and no other unfinished run: `airflow dags trigger transform_lakehouse`, or `airflow backfill create` with one day for an ingestion. In 15 and 16, whoever records starts the refresh after `start`. In 15, `check` refuses once the weekly `reconcile_gold` has run, because it would show the change.
 - **A DAG is resumed as draining.** Airflow then ends the runs that it has, makes no new one and pauses the DAG again. A plain resume would make an ingestion catch up on every day.
-- **`undo` puts the change back, not what the run did.** It starts MinIO, gives the clients the new password, rolls the table back to its snapshot or restores the files, and leaves the DAG paused. After 15 and 16 the mart keeps what the changed SQL built, until the next refresh.
+- **`undo` puts the change back, not what the run did.** It starts MinIO, gives the clients the new password, rolls the table back to its snapshot or restores the files. A DAG that `start` held stays paused. After 15, the mart keeps what the changed SQL built until a refresh that has new data for it, so do not record another incident of that mart before one.
 - **Two refusals need a new stack** (`down`, then `up`). In 17 and 18, `undo` does not roll back a table that somebody wrote after the change. It also refuses when a killed `start` had sent its statement and the table does not show it yet, because it could still arrive.
 - **Scenario 6 cannot use `species.species_id` or `zones.zone_id`.** Other contracts refer to these two, and the platform does not load a contract that refers to a field of another type.
 - **A log that the stack could not save.** While MinIO is down, the logs of the failed task are only in the scheduler's container.

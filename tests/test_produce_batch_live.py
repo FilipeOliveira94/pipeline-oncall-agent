@@ -140,8 +140,8 @@ class Case:
         first, last = tasks[before], tasks[after]
         note(f"between {before} and {after}: ended {first.end}, queued {last.queued}")
         self.does("check")
-        self.is_neutral(dag, run)
         self.does("undo")
+        self.is_neutral(dag, run)  # Now that the store with the saved logs is there.
 
     def is_neutral(self, dag: str, run: str) -> None:
         text = self.stack.execute(
@@ -150,8 +150,7 @@ class Case:
         ).decode()
         # A saved log leaves an empty file behind.
         logs = LandingObjects(self.stack, "ODP_AIRFLOW_LOG_BUCKET")
-        if self.lab.stopped_at("minio") is None:
-            text += b"".join(logs.read(f"task-logs/dag_id={dag}/run_id={run}/").values()).decode()
+        text += b"".join(logs.read(f"task-logs/dag_id={dag}/run_id={run}/").values()).decode()
         assert len(text) > 1000
         text = text.replace("odp-174-silver-scd2", "")  # A Spark job's name, in good builds too.
         found = {match[0] for match in TELLING.finditer(text)}

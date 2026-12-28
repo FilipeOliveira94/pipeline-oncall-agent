@@ -54,8 +54,8 @@ With the plan of POA-13, approved by Filipe on 2026-12-27:
 With the plan of POA-33, approved by Filipe on 2026-12-28:
 
 - **A failure between two tasks holds the run by pausing its DAG.** Airflow gives a paused DAG no new task and leaves no trace of it in the states, so there is no race with the scheduler and no change in the platform.
-- **Scenario 6 changes the type in the middle of a run,** after Silver is written and checked. Before the run, Silver would have been built with the new type, and nothing would have failed.
-- **The undo of 15 and 16 restores the SQL and does not build Gold again.** The recording is made before the undo, and the next refresh builds it anyway.
+- **Scenario 6 changes the type in the middle of a run,** after Silver is written and checked. With a change before the run, Silver would be built with the new type. The mart's type test would then pass, or the run would fail in Silver, which is another failure.
+- **The undo of 15 and 16 restores the SQL and does not build Gold again.** The recording is made before the undo. The mart is right again after the next refresh that has new data for it.
 
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 
