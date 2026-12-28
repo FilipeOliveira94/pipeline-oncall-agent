@@ -237,6 +237,6 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |
 | The stream service's log | May change | ODP-220, not built: one file per hour, by service start. Check when it is: how the start and the hour are written in the key, and the time at the start of each line |
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
-| Runbook ids | Open | ODP-217. Its five headings are fixed, and only those are checked |
+| Runbook ids | Settled | ODP-217. No evidence and no answer has one: code picks the runbook from the cause ([`next_step.py`](../src/pipeline_oncall_agent/diagnosis/next_step.py)) |
 
 When one of them changes, validation fails and names the field. One PR then changes the schema, the fixtures and `format_version`. An incident of another version is refused. The 24 incidents are recorded after the platform issues that they need, so none of them has to be converted.

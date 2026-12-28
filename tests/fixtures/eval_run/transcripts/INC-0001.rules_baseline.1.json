@@ -16,7 +16,6 @@
           "object": null,
           "claims": [{"text": "A rule for memory limits matched", "evidence_ids": ["logs/dbt_build-1:4"]}],
           "affected_tables": [],
-          "runbook_section": null,
           "confidence": "high"
         },
         "refused": null,

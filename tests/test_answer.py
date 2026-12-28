@@ -11,16 +11,10 @@ ANSWER = {
     "object": {"kind": "task", "name": "transform_lakehouse.dbt_build"},
     "claims": [{"text": "Trino reached its memory limit", "evidence_ids": ["step_runs:3"]}],
     "affected_tables": ["bioguardia_operations.mart_bioguardia_patrol_coverage"],
-    "runbook_section": "resource-exhausted#Next step",
     "confidence": "high",
 }
 UNKNOWN_ANSWER = ANSWER | {"cause": "unknown", "object": None, "claims": [], "affected_tables": []}
-HEALTHY_ANSWER = ANSWER | {
-    "cause": "healthy",
-    "object": None,
-    "affected_tables": [],
-    "runbook_section": None,
-}
+HEALTHY_ANSWER = ANSWER | {"cause": "healthy", "object": None, "affected_tables": []}
 
 
 def read(answer: dict[str, object]) -> Answer:
@@ -60,7 +54,6 @@ def test_good_answer_passes(answer: dict[str, object]) -> None:
         (ANSWER | {"claims": [{"text": " ", "evidence_ids": ["a:1"]}]}, "claims.0.text"),
         (ANSWER | {"claims": [{"text": "x", "evidence_ids": ["a"]}]}, "claims.0.evidence_ids.0"),
         (ANSWER | {"confidence": "certain"}, "confidence"),
-        (ANSWER | {"runbook_section": "disk#Prologue"}, "runbook_section"),
         (ANSWER | {"affected_tables": ["patrols"]}, "affected_tables.0"),
         (ANSWER | {"affected_tables": ["silver.a", "silver.a"]}, "affected_tables"),
         (ANSWER | {"object": {"kind": "file", "name": "a.csv"}}, "object.kind"),

@@ -6,6 +6,8 @@ from pathlib import Path
 from pipeline_oncall_agent.answer import Answer
 from pipeline_oncall_agent.causes import CAUSES, UNKNOWN, Cause
 from pipeline_oncall_agent.conversation import Conversation, Ended
+from pipeline_oncall_agent.diagnosis.next_step import PLATFORM, next_step
+from pipeline_oncall_agent.gate import Gate
 from pipeline_oncall_agent.model.client import MAX_OUTPUT_TOKENS
 from pipeline_oncall_agent.model.credentials import redacted
 from pipeline_oncall_agent.schema import FormatError, IncidentId, Strict, Text, parse, read_text
@@ -40,12 +42,16 @@ def load(path: Path) -> Diagnosis:
 
 
 def printed(diagnosis: Diagnosis) -> str:
-    """The model and the logs wrote some of it, so each text stays on its line and draws
-    nothing."""
+    """The model, the logs and the runbooks wrote some of it, so each text stays on its line and
+    draws nothing."""
     talk = diagnosis.conversation
     title = [diagnosis.incident_id, *([diagnosis.question] if diagnosis.question else [])]
     lines = [": ".join(title), ""]
-    lines += _answer(talk.answer, talk.links) if talk.answer else [f"No diagnosis: {_why(talk)}"]
+    if talk.answer:
+        lines += _answer(talk.answer, talk.links)
+        lines += ["", *next_step(talk.answer, Gate(PLATFORM, diagnosis.incident_id, PLATFORM))]
+    else:
+        lines.append(f"No diagnosis: {_why(talk)}")
     models = {request.model: None for request in talk.requests}
     how = (*models, f"{len(talk.requests)} requests", f"{talk.seconds:.0f} seconds")
     lines += ["", ", ".join(how)]
