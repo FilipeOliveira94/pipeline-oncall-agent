@@ -16,19 +16,26 @@ Run each on its own and read its exit status, not the tail of its output.
 | Change | Run |
 | --- | --- |
 | Any code | `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest` |
-| A test that depends on a random draw, on time or on order | It alone, many times, before the first review: `(for i in $(seq 200); do uv run pytest -q <file>::<test> >/dev/null \|\| exit 1; done)`. One pass proves nothing |
+| A test that depends on a random draw, on time or on order | It alone, many times, before the first review (loop below). One pass proves nothing |
 | A parser or cleaner of untrusted text | A random round-trip test and a size test on long hostile lines, before the first review (the pattern is in `tests/test_redact.py`) |
 | A list of forbidden words | Search each word in the platform's own names (tables, columns, DAGs, tasks, services) before the first review: a match hides what the agent needs |
 | A rule that looks up an older version of something | A value that changed and then came back |
 | A documented recovery command | Run it twice in a row |
 | Code that needs the platform | `uv run pytest -m integration <file>`, only on a stack of your own ("Shared resources" in `AGENTS.md`); without one, report it as not run |
 
+The loop for a test that must run many times:
+
+```sh
+(for i in $(seq 200); do uv run pytest -q <file>::<test> >/dev/null || exit 1; done)
+```
+
 ## 2. Use it as an operator would
 
 - **A saved diagnosis or transcript:** `uv run pipeline-oncall show <file>`; `tests/fixtures/eval_run/transcripts/` has some. `uv run pipeline-oncall spending` costs nothing.
-- **`diagnose`:** write a throwaway test under `tests/` like the `diagnose` fixture in `tests/test_diagnose_command.py`: stand-in model, fake key, incident and output in `tmp_path`. Run it with `-s`, read what it prints and saves, then delete it. Under `tests/` the spending record is a temporary one.
-- **`evals.split` and `evals.produce`:** call `main(argv, places=...)` with every path temporary, or use the tests that do.
-- **`evals.run score` and `report`:** on a copy of a run in `<tmp>/evals/runs/<id>/`, never on a recorded one.
+- **`diagnose`:** write a throwaway test under `tests/` like the `diagnose` fixture in `tests/test_diagnose_command.py`: stand-in model, fake key, incident and output in `tmp_path`. The fixture captures the command's output, so print the text it returns, run with `-s`, read it and the saved file, then delete the test. Under `tests/` the spending record is a temporary one.
+- **`evals.split`:** call `main(argv, places=...)` with every path of `Places` temporary.
+- **`evals.produce`:** `places` is not enough: `stack` and `incidents` default to the real throwaway stack and its saved changes, and `down` removes both. Pass all three as `tests/test_produce_stack.py` does, with a stand-in Docker and temporary folders.
+- **`evals.run score`:** on a copy of a run, never on a recorded one. **`report`** reads a whole repository: build one in `tmp_path` with `build_repo` of `tests/eval_repo.py`, as `tests/test_eval_report.py` does.
 
 Read what the command prints as the person would: does each sentence hold for this data, and does doing what it says work?
 
