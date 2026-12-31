@@ -7,12 +7,14 @@ from boto3.session import Session
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from pipeline_oncall_agent.collectors.base import MAX_RAW_LINE
 from pipeline_oncall_agent.collectors.errors import SourceError, without_login
 from pipeline_oncall_agent.gate import Gate, Refused, Source
 
 _CHUNK = 1 << 16
-# A longer line is cut, so a log without line breaks does not fill the memory.
-_LONGEST_LINE = 1 << 20
+# A longer line is cut, so a log without line breaks does not fill the memory. A character has
+# 4 bytes at most, so what is left is over ``MAX_RAW_LINE`` and no part of it is shown.
+_LONGEST_LINE = 4 * MAX_RAW_LINE + 1
 _LARGEST_TEXT = 1 << 27  # The platform's dbt manifest has a few megabytes.
 _REFUSED = {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"}
 
@@ -87,7 +89,7 @@ class Buckets:
         line = b""
         while chunk := self._call(body.read, _CHUNK):
             first, *others = chunk.split(b"\n")
-            line = (line + first)[:_LONGEST_LINE]
+            line += first[: _LONGEST_LINE - len(line)]
             for other in others:
                 yield line.decode("utf-8", errors="replace")
                 line = other
