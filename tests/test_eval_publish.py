@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from evals.catalogue import RETIRED
 from evals.incident_set import set_hash
 from evals.run import main
 from tests.eval_repo import (
@@ -15,7 +16,6 @@ from tests.eval_repo import (
     IDS,
     MART,
     ON_A_FAILURE,
-    WORDS,
     add_run,
     build_repo,
     change,
@@ -24,9 +24,16 @@ from tests.eval_repo import (
     put,
     spent,
     write,
+    write_entry,
 )
 
 OLD_REPORT = "an older report"
+RETIRED_TEXT = (
+    "\n\nTwo of the first 24 scenarios, a process out of memory and a full disk, were retired"
+    " before anything was recorded: we could not make the memory failure happen reliably, and the"
+    " disk failure was its pair in the other half. No incident tests `resource_exhausted`, so this"
+    " result says nothing about how well the agent finds it.\n\n"
+)
 FIRST = IDS[0]
 
 
@@ -80,7 +87,7 @@ def _part_of_its_set(run: Path) -> None:
         (_part_of_its_set, "did not ask every incident of its set"),
         (
             lambda run: change(run / "run.json", lambda i: i.update(stage="final")),
-            "not the 12 incidents of the final stage",
+            "not 11 of the 12 kept-aside incidents",
         ),
         (lambda run: spent(run, "0.18000001"), "0.18000000 USD and the spending record 0.18000001"),
         (lambda run: spent(run, "0.17999999"), "0.18000000 USD and the spending record 0.17999999"),
@@ -104,6 +111,20 @@ def test_a_half_that_lacks_an_incident_gets_no_report(repo, capsys) -> None:
     (repo / f"evals/incidents/{FIRST}.json").unlink()
     run = add_run(repo, "one", {"agent": ["R" * 11]}, IDS[1:])
     assert "not the 12 incidents of the development stage" in refused(run, capsys)
+
+
+@pytest.mark.parametrize("retired", sorted(RETIRED))
+def test_a_development_run_has_all_but_the_retired_incident(repo, capsys, retired) -> None:
+    write_entry(repo, FIRST, retired)
+    run = add_run(repo, "one", {"agent": ["R" * 11]}, IDS[1:])
+    assert RETIRED_TEXT in report(run)
+    shutil.rmtree(repo / "evals/reports")
+    problem = "not the 11 incidents of the development stage"
+    for ids in (IDS, IDS[2:]):
+        other = add_run(repo, f"of-{len(ids)}", {"agent": ["R" * len(ids)]}, ids)
+        assert problem in refused(other, capsys)
+    (repo / f"evals/incidents/{IDS[1]}.json").unlink()  # Now the 10 are all that is there.
+    assert problem in refused(other, capsys)
 
 
 def test_all_problems_are_named_at_once(repo, capsys) -> None:
@@ -289,19 +310,28 @@ def test_a_run_that_cannot_be_read_stops_the_report(repo, capsys) -> None:
     assert "broken/run.json: is missing" in refused(run, capsys)
 
 
-def test_a_final_run_has_the_12_kept_aside_incidents(repo, capsys, monkeypatch) -> None:
+def test_a_final_run_has_11_of_the_12_kept_aside_incidents(repo, capsys) -> None:
     correction = {"date": "2026-12-26", "reason": "A wrong search"}
     hashes = {i: "0" * 64 for i in IDS}
     corrections = [correction | {"hashes_before": hashes}]
     development = add_run(repo, "development")
     assert "A wrong search" not in report(development)
     write(repo / "evals/kept_aside.json", {"hashes": hashes, "corrections": corrections})
-    final = add_run(repo, "final", WORDS, stage="final")
+    final = add_run(repo, "final", {"agent": ["R" * 11]}, IDS[1:], stage="final")
     text = report(final)
     assert "| 2026-12-26 | A wrong search |" in text
     assert "tuned on these incidents" not in text
+    assert RETIRED_TEXT in text
     shutil.rmtree(repo / "evals/reports")
     assert "not the 12 incidents of the development stage" in refused(development, capsys)
+
+    problem = "not 11 of the 12 kept-aside incidents"
+    for ids in (IDS, IDS[2:]):
+        run = add_run(repo, f"of-{len(ids)}", {"agent": ["R" * len(ids)]}, ids, stage="final")
+        assert problem in refused(run, capsys)
+    hashes["INC-2000"] = hashes.pop(IDS[1])  # One of the 11 is not kept aside.
+    write(repo / "evals/kept_aside.json", {"hashes": hashes, "corrections": []})
+    assert problem in refused(final, capsys)
 
 
 def test_the_report_reads_nothing_outside_the_repo(repo, tmp_path) -> None:

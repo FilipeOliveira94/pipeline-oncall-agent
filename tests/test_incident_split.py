@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from evals.catalogue import FAILURE_KINDS, HEALTHY, Entry, hard, is_a_half, load_entry
+from evals.catalogue import FAILURE_KINDS, HEALTHY, RETIRED, Entry, hard, is_a_half, load_entry
 from evals.split import KeptAside, Places, main, split
 from pipeline_oncall_agent.schema import parse
 
@@ -366,4 +366,5 @@ def test_committed_files() -> None:
     }
     assert is_a_half(development)
     assert len(development) == 12
+    assert sum(entry.scenario not in RETIRED for entry in development) == 11
     assert not {entry.incident_id for entry in development} & set(kept_aside(places).hashes)

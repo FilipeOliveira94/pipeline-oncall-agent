@@ -8,7 +8,7 @@
 4. **No row values, secrets or personal data.** Prompts, outputs, traces, recorded evidence and error messages hold none, including text quoted by Spark, Trino, dbt or PostgreSQL. Findings are counts, without business keys. Tests plant such values.
 5. **Answer key.** Every read goes through the allowlist gate. Nothing in `src/` imports `evals`. A new source is named in `AGENTS.md` and covered by the canary test.
 6. **Published numbers.** Any accuracy, cost or time in the README, a report or a demo comes from a recorded run with model, date and incident-set hash. Every wrong diagnosis is shown.
-7. **Kept-aside incidents.** No prompt, test, comment, document or commit message says what a kept-aside incident is. No tool or script prints their content.
+7. **Kept-aside incidents.** No prompt, test, comment, document or commit message says what a kept-aside incident is. No tool or script prints their content. The one exception: a script may print `<id>: retired`, and that line may be repeated in an issue or a PR. Scenarios 11 and 12 are never run.
 8. **Secrets.** The model key and platform credentials are read at runtime; none is committed, logged, put in argv or echoed in an error.
 9. **Spending.** Every paid request passes the limit check first. No change raises a limit without Filipe's decision, named in the PR.
 10. **CI.** No CI job needs a model, a key or the platform. The required `ci` job fails when any job it needs failed or was cancelled.

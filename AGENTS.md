@@ -30,11 +30,11 @@ Agent code (`src/`) never imports `evals`, and the model has no web, shell or fi
 
 ## Kept-aside incidents
 
-The published accuracy comes from 12 incidents that nobody tuned the agent on. Until the final run, their evidence, answers, settings and split seed are only in `~/.local/share/pipeline-oncall-agent/heldout/`, and this repo holds their ids and salted hashes.
+The published accuracy comes from 11 incidents that nobody tuned the agent on. Until the final run, their evidence, answers, settings and split seed are only in `~/.local/share/pipeline-oncall-agent/heldout/`, and this repo holds their ids and salted hashes, and those of a retired one.
 
 - No agent reads that folder. The deny rules in `.claude/settings.json` guard against accidents only: they match the path in a command, so a script gets past them, and they do not apply to sessions in other repos. The rule holds where they do not reach.
-- The recorder script reads it by itself and prints only the id and whether each check passed.
-- Never write in code, a prompt, a test, an issue or a PR what a kept-aside incident is, even when you can guess it.
+- The recorder script reads it by itself and prints only the id and whether each check passed, or that it is retired.
+- Never write in code, a prompt, a test, an issue or a PR what a kept-aside incident is, even when you can guess it. The one exception: a script may print `<id>: retired`, and that line may be repeated in an issue or a PR. Scenarios 11 and 12 are never run.
 - The thread that records or writes incidents never tunes the agent.
 
 ## Spending
