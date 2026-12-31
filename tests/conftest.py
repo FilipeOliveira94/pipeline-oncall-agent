@@ -1,4 +1,4 @@
-"""No test reads or writes the real spending record, and none uses the network."""
+"""No test uses the real spending record, the real private folder or the network."""
 
 from __future__ import annotations
 
@@ -9,8 +9,26 @@ import socket
 import pytest
 
 from pipeline_oncall_agent.model import credentials, spending
+from tests import private_guard
 
 REAL_RECORD = spending.record_path()
+
+
+def _is_real(item: pytest.Item) -> bool:
+    return any(map(item.get_closest_marker, ("integration", "paid")))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """Around the fixtures too. Docker and the platform's checkout need the real home."""
+    with private_guard.home_for(real=_is_real(item)):
+        return (yield)
+
+
+@pytest.fixture(autouse=True)
+def _the_private_folder_is_left_alone():
+    yield
+    private_guard.fail_if_refused()
 
 
 def _state(path: pathlib.Path) -> tuple[int, int] | None:
@@ -44,7 +62,7 @@ def _nothing_left_from_another_test(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_network(request, monkeypatch) -> None:
-    if request.node.get_closest_marker("integration") or request.node.get_closest_marker("paid"):
+    if _is_real(request.node):
         return
 
     def refuse(*_: object, **__: object) -> None:

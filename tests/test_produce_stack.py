@@ -14,7 +14,7 @@ from evals.produce.__main__ import main
 from evals.produce.incident import Incidents
 from evals.produce.stack import LABEL, PROJECT, LandingObjects, Stack, StackError
 from evals.settings import TELLING
-from evals.split import Places
+from evals.split import KEPT_ASIDE, PUBLIC, Places
 
 MARKER = "leakword"  # As a password and in every error text of Docker.
 ASKS = {"inspect", "ls"}  # Commands that change nothing.
@@ -204,19 +204,20 @@ def test_no_variable_or_error_of_the_caller_gets_through(
     assert MARKER not in "".join(env.values())
 
     docker.fails = True
-    places = Places(private=tmp_path / "private")
+    places = Places(PUBLIC, KEPT_ASIDE, tmp_path / "private")
     incidents = Incidents(LandingObjects(stack), places, saved=tmp_path / "saved")
-    assert main(["start", "INC-e967"], stack=stack, incidents=incidents) == 1
-    assert main(["down"], stack=stack, incidents=incidents) == 1
+    assert main(["start", "INC-e967"], places, stack, incidents) == 1
+    assert main(["down"], places, stack, incidents) == 1
     output = "".join(capfd.readouterr())
     assert output == "INC-e967: failed: a docker command failed\nfailed: a docker command failed\n"
 
 
 def test_up_forgets_an_older_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Stack, "up", lambda self, commit: commit)
-    incidents = Incidents({}, Places(private=tmp_path / "private"), saved=tmp_path / "saved")
+    places = Places(PUBLIC, KEPT_ASIDE, tmp_path / "private")
+    incidents = Incidents({}, places, saved=tmp_path / "saved")
     (incidents.saved / "INC-e967").mkdir(parents=True)
-    assert (main(["up"], incidents=incidents), incidents.saved.exists()) == (0, False)
+    assert (main(["up"], places, incidents=incidents), incidents.saved.exists()) == (0, False)
 
 
 def test_a_write_that_is_cut_off_writes_nothing(tmp_path: Path) -> None:
@@ -226,7 +227,7 @@ def test_a_write_that_is_cut_off_writes_nothing(tmp_path: Path) -> None:
     (tmp_path / "boto3.py").write_text(client + put)
     (tmp_path / "botocore").mkdir()
     (tmp_path / "botocore/config.py").write_text("Config = dict\n")
-    env = dict.fromkeys([*re.findall(r'env\["(\w+)"\]', module._OBJECTS), "A_BUCKET"], "x")
+    env = dict.fromkeys([*re.findall(r'env\["(\w+)"\]', module._OBJECTS), "A_BUCKET", "HOME"], "x")
     request = b'{"bucket": "A_BUCKET", "write": [["a", 3], ["b", 2]]}\n'
     for sent, code, printed in ((b"onetw", 0, b"a one\nb tw\n"), (b"onet", 1, b"")):
         program = [sys.executable, "-c", module._OBJECTS]

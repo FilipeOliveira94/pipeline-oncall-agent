@@ -96,7 +96,7 @@ print("arguments:", sys.argv, pathlib.Path("/proc/self/cmdline").read_bytes())
 def _start(record, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         [sys.executable, "-c", START, str(record)],
-        env={"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": KEY, **env},
+        env={"PATH": os.environ["PATH"], "HOME": "/x", "ANTHROPIC_API_KEY": KEY, **env},
         capture_output=True,
         text=True,
         timeout=60,

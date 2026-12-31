@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import shutil
 import warnings
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from evals.produce.files import FAULTS, Fault, FaultError
 from evals.produce.incident import NOT_YET, Incidents, outcome
 from evals.produce.stack import StackError
 from evals.settings import TELLING
-from evals.split import Places
+from evals.split import MISSING, Places
 from tests.produce_standin import DAY, add_drop, bucket
 from tests.test_settings_contract import MARKER, SOUND, entry, write
 
@@ -167,6 +168,11 @@ def test_a_kept_aside_id_is_refused_unread_until_all_scripts_exist(
     # With all 18 it is accepted, and then its missing file is what fails.
     assert len(complete(incidents).faults) == 18
     assert outcome(complete(incidents), action, f"{HIDDEN}01") == (False, f"{HIDDEN}01: failed")
+    # Without the folder, only a public one works.
+    shutil.rmtree(incidents.places.private)
+    assert outcome(complete(incidents), action, f"{HIDDEN}01") == (False, f"refused: {MISSING}")
+    assert outcome(complete(incidents), "start", f"{PUBLIC}01") == (True, f"{PUBLIC}01: ok")
+    assert not incidents.places.private.exists()
 
 
 def contents(folder: Path) -> dict[Path, bytes]:

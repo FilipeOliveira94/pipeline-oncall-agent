@@ -7,7 +7,7 @@ description: "Finds the bugs in your own change before the review gates do: runs
 
 Goal: a reviewer finds nothing you could have found by using the change. Green checks are the start: they cover the cases you thought of.
 
-**Never here:** a paid call, a read of the kept-aside folder, or the login of a stack that is not your own. That rules out typing `pipeline-oncall diagnose`, `python -m evals.run run`, and any `python -m evals.produce` or `python -m evals.split` command: the last two read the private folder by default.
+**Never here:** a paid call, a read of the kept-aside folder, or the login of a stack that is not your own. That rules out typing `pipeline-oncall diagnose`, `python -m evals.run run`, and any `python -m evals.produce` or `python -m evals.split` command: typed like that, the last two use the real private folder.
 
 ## 1. Run the checks that fit
 

@@ -29,7 +29,7 @@ from evals.produce.files import SUCCESS, Fault, FaultError, Objects, Store, dige
 from evals.produce.lab import Lab
 from evals.produce.stack import StackError
 from evals.settings import CONTRACT, TELLING
-from evals.split import KeptAside, Places
+from evals.split import MISSING, KeptAside, Places
 from pipeline_oncall_agent.schema import FormatError, check_incident_id, parse, read_text
 
 NOT_YET = "kept-aside incidents are refused until every failure that is not retired has a script"
@@ -65,6 +65,8 @@ class Incidents:
         if incident_id in parse(KeptAside, text, "kept_aside.json").hashes:
             if not CONTRACT.keys() - RETIRED <= self.faults.keys():
                 raise Refused(NOT_YET)
+            if not self.places.private.is_dir():
+                raise Refused(MISSING)  # The reason of a failure would have no place to go.
             return True
         if not (self.places.public / f"{incident_id}.json").is_file():
             raise Refused("there is no such incident")

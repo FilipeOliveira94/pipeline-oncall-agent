@@ -17,7 +17,7 @@ import pytest
 from evals.catalogue import HEALTHY, Entry, load_entry
 from evals.produce.__main__ import main as produce
 from evals.rules import Rules, follows_and_is_the_same, rewritten
-from evals.split import KeptAside, Places, main
+from evals.split import MISSING, KeptAside, Places, main
 from pipeline_oncall_agent.schema import parse
 from tests.test_incident_split import MARKER, files, scenario
 from tests.test_settings_contract import SOUND
@@ -104,9 +104,13 @@ def home(places: Places) -> Path:
 
 
 def process(places: Places, *argv: str, patch: str = "") -> tuple[int, str, str]:
-    script = f"import sys\nimport evals.split as split\n{patch}\nsys.exit(split.main())"
+    run = "sys.exit(split.main(None, split.real_places()))"
+    return python(places, "-c", f"import sys\nimport evals.split as split\n{patch}\n{run}", *argv)
+
+
+def python(places: Places, *argv: str) -> tuple[int, str, str]:
     done = subprocess.run(  # noqa: S603 - our own code
-        [sys.executable, "-W", "always", "-c", script, *argv],
+        [sys.executable, "-W", "always", *argv],
         cwd=home(places),
         env={"HOME": str(home(places)), "PYTHONPATH": str(REPO), "PATH": os.environ["PATH"]},
         capture_output=True,
@@ -189,7 +193,13 @@ def test_a_good_run_is_complete(places: Places, capfd: pytest.CaptureFixture[str
 
     assert produce(["ready"], places) == 0
     assert "kept-aside half follows the settings contract: yes" in capfd.readouterr().out
-    assert process(places, "check")[0] == 0
+    # As somebody types them: each gives the folder of the home, and says when it is missing.
+    typed = [("-m", "evals.split", "check"), ("-m", "evals.produce", "ready")]
+    assert [python(places, *command)[0] for command in typed] == [0, 0]
+    places.private.rename(places.private.with_name("elsewhere"))
+    for command in typed:
+        code, out, _ = python(places, *command)
+        assert (code, out.splitlines()[-1]) == (1, f"failed: {MISSING}")
 
 
 def first_failure(folder: Path) -> Entry:
@@ -356,7 +366,7 @@ def test_no_command_prints_a_warning(places: Places) -> None:
     argv = ("--scenario", "1", "--set", str(changes), "--reason", "The log changed.")
     assert process(places, "amend", *argv)[2] == ""
     assert rewrite(places, rules()) == DONE
-    unprotected = "split._entries(split.Places().hidden)"
+    unprotected = "split._entries(split.real_places().hidden)"
     assert "Possible nested set" in process(places, "check", patch=unprotected)[2]
 
 

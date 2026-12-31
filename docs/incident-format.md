@@ -191,7 +191,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **Neutral traces.** Names, columns, manifests and commands say nothing about a failure that was made. `start` refuses a change with a telling word.
 - **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
 - **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
-- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until every failure that is not retired has a script. From then on they print the id and `ok`, `failed` or `retired`. The reason and the saved originals go to the private folder.
+- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until every failure that is not retired has a script. From then on they print the id and `ok`, `failed` or `retired`. The reason and the saved originals go to the private folder. When that folder is missing, they are refused and the answer says so.
 
 **In the batch steps.** Most of these failures happen between two tasks of one run. `start` holds the run there: it pauses the DAG while the task before the failure runs, waits for that task to end, makes the change and lets the run go on. The states of the run and its tasks do not show the hold, but the times do, a little: in the live run, the next task was queued 2 to 5 seconds after the held one, against 1 second or less where nothing was held. For scenario 9, that is without the minute that the test itself waits.
 
