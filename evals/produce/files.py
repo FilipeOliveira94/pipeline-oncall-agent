@@ -35,6 +35,10 @@ class FaultError(RuntimeError):
     """The fault cannot be made, or did not take effect. Never holds a value of a file."""
 
 
+def digest(content: bytes | None) -> str | None:
+    return None if content is None else hashlib.sha256(content).hexdigest()
+
+
 class Store(Protocol):
     def read(self, prefix: str) -> dict[str, bytes]: ...
     def write(self, changes: Objects) -> None:

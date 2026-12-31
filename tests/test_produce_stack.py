@@ -92,8 +92,8 @@ def docker(folder: Path) -> Docker:
     return Docker(folder)
 
 
-def spoil(docker: Docker, how: str) -> None:
-    one = docker.containers["airflow-scheduler"]
+def spoil(docker: Docker, how: str, service: str = "airflow-scheduler") -> None:
+    one = docker.containers[service]
     if how == "no label":
         del one["Config"]["Labels"][LABEL]
     elif how == "a folder outside":
@@ -103,7 +103,7 @@ def spoil(docker: Docker, how: str) -> None:
     elif how == "a volume of another project":
         docker.volumes["data"] = volume(Labels=labels(project="odp-bioguardia-history"))
     else:
-        one["Config"]["Labels"] = labels("airflow-scheduler", project=how)
+        one["Config"]["Labels"] = labels(service, project=how)
 
 
 REAL = ["odp-bioguardia-history", "open-data-platform", "odp-221"]
@@ -151,7 +151,8 @@ def test_the_marked_stack_is_accepted_and_down_removes_only_its_own(
         ("docker", "exec", "-i", "airflow-scheduler")
     ] * 2
     head, _, body = docker.stdin[-1].partition(b"\n")
-    assert (json.loads(head), body) == ({"write": [["a/b", 3], ["a/c", None]]}, b"row")
+    request = {"bucket": "ODP_LANDING_BUCKET", "write": [["a/b", 3], ["a/c", None]]}
+    assert (json.loads(head), body) == (request, b"row")
     # Neither a key nor a content is in an argument, and no word there tells what was done.
     assert not any("a/b" in word or "row" in word for command in docker.acted for word in command)
     assert not TELLING.search(" ".join(word for command in docker.acted for word in command))
@@ -225,8 +226,8 @@ def test_a_write_that_is_cut_off_writes_nothing(tmp_path: Path) -> None:
     (tmp_path / "boto3.py").write_text(client + put)
     (tmp_path / "botocore").mkdir()
     (tmp_path / "botocore/config.py").write_text("Config = dict\n")
-    env = dict.fromkeys(re.findall(r'env\["(\w+)"\]', module._OBJECTS), "x")
-    request = b'{"write": [["a", 3], ["b", 2]]}\n'
+    env = dict.fromkeys([*re.findall(r'env\["(\w+)"\]', module._OBJECTS), "A_BUCKET"], "x")
+    request = b'{"bucket": "A_BUCKET", "write": [["a", 3], ["b", 2]]}\n'
     for sent, code, printed in ((b"onetw", 0, b"a one\nb tw\n"), (b"onet", 1, b"")):
         program = [sys.executable, "-c", module._OBJECTS]
         done = subprocess.run(program, input=request + sent, env=env, cwd=tmp_path, stdout=-1)  # noqa: S603
@@ -249,10 +250,12 @@ def test_the_settings_are_private_and_the_passwords_random(docker: Docker, folde
 
 
 def test_every_service_and_volume_gets_the_label(docker: Docker, folder: Path) -> None:
-    docker.answer = json.dumps({"services": {"minio": {}}, "volumes": {"data": {}}}).encode()
+    services = {"minio": {}, "trino": {}}
+    docker.answer = json.dumps({"services": services, "volumes": {"data": {}}}).encode()
     folder.mkdir()
     Stack(docker, folder)._write_override()
     text = (folder / "override.yml").read_text()
-    assert text.count(f'{LABEL}: "yes"') == 3
+    assert text.count(f'{LABEL}: "yes"') == 4
+    assert text.count("mem_limit") == text.split("  trino:")[1].count("mem_limit: 4g") == 1
     assert "container_name: !reset null" in text
     assert "ports: !reset []" in text

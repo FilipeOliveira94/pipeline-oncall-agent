@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,12 @@ PROJECT = "odp-lab"
 LABEL = "odp-lab.throwaway"
 PLATFORM = Path.home() / "open-data-platform"
 FOLDER = Path.home() / ".local/share/pipeline-oncall-agent/stack"
-SERVICES = ("postgres", "minio", "airflow-apiserver", "airflow-scheduler", "airflow-dag-processor")
+SERVICES = (
+    *("postgres", "minio", "trino"),
+    *("airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"),
+)
+TRINO_MEMORY = "4g"  # Without a limit it sizes itself to the memory of the whole PC.
+HEALTHY_SECONDS = 180
 STORE_SERVICE = "airflow-scheduler"  # Has boto3 and the login of the object store.
 
 _COMPOSE = "com.docker.compose"
@@ -34,7 +40,8 @@ _OBJECTS = """
 import io, json, os, sys, boto3
 from botocore.config import Config
 env, stdin, stdout = os.environ, sys.stdin.buffer, sys.stdout.buffer
-request, bucket = json.loads(stdin.readline()), env["ODP_LANDING_BUCKET"]
+request = json.loads(stdin.readline())
+bucket = env[request["bucket"]]
 s3 = boto3.client(
     "s3",
     endpoint_url=env["MINIO_ENDPOINT_URL"],
@@ -59,6 +66,15 @@ for key, size in writes:
         kind = "application/gzip" if key.endswith(".gz") else "application/json"
         s3.put_object(Bucket=bucket, Key=key, Body=content.read(size), ContentType=kind)
 """
+# As the platform's auth-init.sh copies them, but only the files of the Trino server.
+_SERVER_LOGIN = """
+set -eu
+for src in /odp-auth/server/*; do
+  name=$(basename "$src")
+  install -m 600 -o 1000 -g 1000 "$src" "/out/server/.$name.tmp"
+  mv -f "/out/server/.$name.tmp" "/out/server/$name"
+done
+"""
 
 Run = Callable[..., subprocess.CompletedProcess[bytes]]
 
@@ -76,16 +92,19 @@ class Stack:
 
     def container(self, service: str) -> str:
         """The id of the running container, after the guard."""
-        ids = self._ids("container", f"label={_COMPOSE}.service={service}", "status=running")
+        return self._container(service, "status=running")["Id"]
+
+    def _container(self, service: str, *filters: str) -> dict[str, Any]:
+        ids = self._ids("container", f"label={_COMPOSE}.service={service}", *filters)
         found = [
             one
             for one in self._inspect("container", ids)
             if one["Config"]["Labels"].get(f"{_COMPOSE}.oneoff", "False") == "False"
         ]
         if len(found) != 1:
-            raise StackError(f"the throwaway stack has no running {service}")
+            raise StackError(f"the throwaway stack has no {'running ' if filters else ''}{service}")
         self._guard(found, service)
-        return found[0]["Id"]
+        return found[0]
 
     def _guard(self, containers: Iterable[Mapping[str, Any]], service: str | None = None) -> None:
         """Refuse what is not ours: another project, no label, or data outside the stack."""
@@ -136,6 +155,34 @@ class Stack:
         command = ("export", "generate", "--start", first, "--end", last, "--workers", "4")
         self._compose("run", "--rm", "-T", "bioguardia-ops-export", *command, env=env)
 
+    def stop(self, service: str) -> None:
+        self._docker("container", "stop", self.container(service))
+
+    def start(self, service: str) -> None:
+        """Also when it runs already. Returns when the service is healthy."""
+        self._docker("container", "start", self._container(service)["Id"])
+        end = time.monotonic() + HEALTHY_SECONDS
+        while self._container(service)["State"]["Health"]["Status"] != "healthy":
+            if time.monotonic() > end:
+                raise StackError(f"{service} is not healthy")
+            time.sleep(1)
+
+    def stopped_at(self, service: str) -> str | None:
+        state = self._container(service)["State"]
+        return None if state["Running"] else state["FinishedAt"]
+
+    def rotate_login(self) -> None:
+        """A new Trino password on the host and in the server. Its clients keep the old one."""
+        self.container("trino")
+        self._trino_auth("setup", "--rotate", "odp")
+        copy = ("--entrypoint", "/bin/sh", "trino-auth-init", "-c", _SERVER_LOGIN)
+        self._compose("run", "--rm", "--no-deps", "-T", *copy)
+
+    def hand_out_login(self) -> None:
+        """The platform's own step: the server and the clients get the password of the host."""
+        self.container("trino")
+        self._compose("run", "--rm", "--no-deps", "-T", "trino-auth-init")
+
     # --- Up and down -----------------------------------------------------------------
 
     def up(self, commit: str = "origin/main", services: Sequence[str] = SERVICES) -> str:
@@ -184,14 +231,19 @@ class Stack:
             (platform / name).mkdir(parents=True, exist_ok=True)
 
     def _write_settings(self) -> None:
-        trino = self.folder / "trino"
-        env = {"ODP_TRINO_SECRETS_DIR": str(trino), "PYTHONPATH": str(self.folder / "platform/src")}
-        self._command(sys.executable, "-m", "open_data_platform.trino_auth", "setup", env=env)
+        trino = self._trino_auth("setup")
         # Random and long, so that a search for them in a recording proves something.
         lines = [f"{name}={secrets.token_hex(20)}" for name in _SECRETS]
         settings = self.folder / "settings.env"
         settings.touch(mode=0o600)
         settings.write_text("\n".join([*lines, f"ODP_TRINO_SECRETS_DIR={trino}", ""]))
+
+    def _trino_auth(self, *command: str) -> Path:
+        """The platform's own command. It prints names, and no password."""
+        trino = self.folder / "trino"
+        env = {"ODP_TRINO_SECRETS_DIR": str(trino), "PYTHONPATH": str(self.folder / "platform/src")}
+        self._command(sys.executable, "-m", "open_data_platform.trino_auth", *command, env=env)
+        return trino
 
     def _write_override(self) -> None:
         """Every service and volume gets the label. No fixed container name, no host port."""
@@ -205,6 +257,7 @@ class Stack:
                 "    container_name: !reset null",
                 "    ports: !reset []",
                 f'    labels: {{{LABEL}: "yes"}}',
+                *([f"    mem_limit: {TRINO_MEMORY}"] if name == "trino" else []),
             ]
         lines.append("volumes:")
         lines += [f'  {name}: {{labels: {{{LABEL}: "yes"}}}}' for name in config["volumes"]]
@@ -280,10 +333,14 @@ class Stack:
 
 
 class LandingObjects:
-    """The objects of the landing bucket, read and written from inside the stack."""
+    """The objects of the landing bucket, read and written from inside the stack.
 
-    def __init__(self, stack: Stack) -> None:
+    ``bucket`` is the variable of the container that has the bucket's name.
+    """
+
+    def __init__(self, stack: Stack, bucket: str = "ODP_LANDING_BUCKET") -> None:
         self._stack = stack
+        self._bucket = bucket
 
     def read(self, prefix: str) -> dict[str, bytes]:
         head, _, bodies = self._ask({"read": prefix}).partition(b"\n")
@@ -298,5 +355,5 @@ class LandingObjects:
         self._ask({"write": sizes}, b"".join(body or b"" for body in changes.values()))
 
     def _ask(self, request: Mapping[str, Any], content: bytes = b"") -> bytes:
-        stdin = json.dumps(request).encode() + b"\n" + content
+        stdin = json.dumps({"bucket": self._bucket, **request}).encode() + b"\n" + content
         return self._stack.execute(STORE_SERVICE, "python", "-c", _OBJECTS, stdin=stdin)
