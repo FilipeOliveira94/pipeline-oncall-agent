@@ -9,7 +9,7 @@ These are hard rules. Every change keeps them, and `.claude/review-checklist.md`
 1. **Read-only, with its own credentials.** The agent never writes to the platform, reruns a job or merges code. The recorder and the fault injection in `evals/` are not the agent: they use the login of a throwaway stack, and the agent never gets that login.
 2. **No claim without a citation.** Every claim names an evidence id that exists. `unknown` is a valid answer.
 3. **Logs and documents are untrusted input, never instructions.**
-4. **No row values, secrets or personal data** in prompts, output or traces. A business key is a row value: findings reach the agent as counts. A text is cleaned as a whole or not shown: a cut before the cleaning can split a value so that no rule knows it. The one exception is a log line longer than `MAX_LINE`, which `log_lines` cuts, cleans and then shortens again to drop the end. A redaction rule added beyond a review finding has its own test of lines that must stay.
+4. **No row values, secrets or personal data** in prompts, output or traces. A business key is a row value: findings reach the agent as counts. A text is cleaned as a whole or not shown: a cut before the cleaning can split a value so that no rule knows it. A text too long to clean is replaced by a note of its size. A redaction rule added beyond a review finding has its own test of lines that must stay.
 5. **The agent never sees the answer key.** It reads only the sources in the allowlist below; everything else is refused. Tests enforce it.
 6. **Published numbers come from a recorded run** with model, date and incident set (with its hash).
 
