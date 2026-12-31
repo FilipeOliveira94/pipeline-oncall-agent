@@ -369,8 +369,9 @@ def test_a_line_reaches_the_cleaning_as_a_whole_or_not_at_all() -> None:
 
 
 def test_a_time_that_is_too_long_is_no_time() -> None:
-    lines = [json.dumps({"event": "ok", "timestamp": "2" * size}) for size in (40, 41)]
-    assert log_of(*lines) == [("2" * 40, "ok"), (None, "ok")]
+    times = ["2" * 40, "2" * 41, "'a b' " * 6]  # The last one has 36, and its markers 96.
+    lines = [json.dumps({"event": "ok", "timestamp": time}) for time in times]
+    assert log_of(*lines) == [("2" * 40, "ok"), (None, "ok"), (None, "ok")]
 
 
 def test_a_second_cleaning_of_a_line_changes_nothing() -> None:

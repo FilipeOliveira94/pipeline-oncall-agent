@@ -402,7 +402,10 @@ class Collectors:
         if len(raw) > MAX_RAW_LINE:
             return None, too_long(f"more than {MAX_RAW_LINE:,}")
         time, text = read_line(raw)
-        time = self._clean(time) if time and len(time) <= _LONGEST_TIME else None
+        if time and len(time) <= _LONGEST_TIME:
+            time = self._clean(time)
+        if time and len(time) > _LONGEST_TIME:  # Also when the markers made it longer.
+            time = None
         size = len(text)
         for _ in range(_MOST_ROUNDS):
             clean = text if len(text) > MAX_TEXT else self._clean(text)
