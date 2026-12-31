@@ -4,12 +4,13 @@ import json
 import random
 import re
 import time
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 from pipeline_oncall_agent.collectors.logs import failure_fields
-from pipeline_oncall_agent.collectors.redact import redact
+from pipeline_oncall_agent.collectors.redact import _NAME, _SAFE, redact
 from pipeline_oncall_agent.model import credentials
 
 NAME, PASSWORD, POINT = "Maria da Silva", "hunter2pw", "-23.55052"
@@ -303,3 +304,25 @@ def test_a_long_line_takes_no_long_time(piece: str) -> None:
     redact(f'event=step_failed error_type=x message="{text}"')
     # 3 at most on a busy PC. A pattern that goes back over the line takes minutes.
     assert time.process_time() - start < 15
+
+
+@pytest.mark.parametrize("sign", ["_", "-"])
+def test_a_quoted_text_of_many_signs_takes_no_long_time(sign: str) -> None:
+    start = time.process_time()
+    assert redact(f"got 'a{sign * 10_000}!' here") == "got [removed:value] here"
+    assert time.process_time() - start < 5  # 0.1 on a PC. It took longer than anyone can wait.
+
+
+def test_the_faster_patterns_accept_the_same_names() -> None:
+    old_safe = re.compile(r"[a-z][a-z0-9]*(?:[_.][a-z0-9_]+)+")
+    old_name = re.compile(r"[A-Za-z_][\w$]*(?:[.-][\w$-]+)*")
+    for pattern, old, letters, most in (
+        (_SAFE, old_safe, "a1_.", 8),
+        (_NAME, old_name, "a_$.-", 7),
+    ):
+        for size in range(most + 1):
+            for text in map("".join, product(letters, repeat=size)):
+                assert bool(pattern.fullmatch(text)) == bool(old.fullmatch(text)), text
+    names = ("'a__'", "'demo.stage_name'", "'silver.bioguardia_ops__staff'", "`a--b.c-d`")
+    for text in (f"got {name} here" for name in names):
+        assert redact(text) == text

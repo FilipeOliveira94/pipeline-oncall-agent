@@ -43,7 +43,9 @@ With the plan of POA-12, of 2026-12-27:
 - **A question that makes no sense is an error before any source is asked,** with the allowed values, so a recording and the live platform refuse the same ones.
 - **A check, reason or table of a finding is a plain code or `not_a_code`.** The platform copies some reasons from files, so they are free text. A single lower-case word still passes: a closed list would break when the platform adds a reason.
 - **An SQL statement in an error is cut out,** with the rest of that text, because nothing says where a statement ends. The redaction and this cut both see the whole text, and only what both would show is kept. Not every form is found: `select price-cost from staff`, without a schema, stays.
-- **A text of a record is cleaned as a whole or not shown at all.** Over 100,000 characters, only a note with its length is shown (Filipe, 2026-12-28), because a part of a text can hold half of a value that no rule recognises. The cut to 1,000 characters for the model comes after the cleaning.
+- **A text of a record is cleaned as a whole or not shown at all.** Over 100,000 characters, only a note with its length is shown (Filipe, 2026-12-28), because a part of a text can hold half of a value that no rule recognises. The cut to 1,000 characters for the model comes after the cleaning. A log line follows the same rule since POA-53, and one of over 1,048,576 characters, as it stands in the log, is not even read. A search does not look into such a line, an error in it is not found as the first one, and the result says so.
+- **A log line is read and cleaned until nothing changes** (POA-53, 2026-12-31), because a recording is read again: the text of an Airflow record can be such a record itself.
+- **A whole log has no time limit yet** (Filipe, 2026-12-31). Ordinary lines take about 1 second per MB, the worst made-up ones about 34. POA-14 measures real logs, and POA-17 decides.
 - **The database does the ordering and the cutting,** in the order that a recording has (`collectors/tables.py`), so both backends keep the same rows. Trino counts the findings, and no row of one leaves it.
 - **An answer of Trino that stops before its end is an error,** never a smaller count. The login goes to one address only, which must start with `https://`.
 - **The statements run on SQLite in the tests** (`tests/database_standin.py`). That shows what they ask for, not that PostgreSQL and Trino accept them: POA-14 tries that.
@@ -65,7 +67,7 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15) have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
-- **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
+- **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-48 and POA-59 closed or decided first.
 
 With the plan of POA-16, approved by Filipe on 2026-12-28:
 
@@ -92,7 +94,7 @@ In each case the model, the trace and the recording get the value as it was, wit
 | One coordinate without a label, or a pair with 1 or 2 decimals | `-23.55, -46.63` |
 | A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
 | An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
-| The rest of a quoted value after a line break in a plain-text log | the second line of a note |
+| The rest of a value after a line break, with or without quotes: in a plain-text log, and in a task's output where each line is an Airflow record of its own (corrected on 2026-12-31; [POA-59](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/59) decides it before POA-17) | `KeyError: 'Maria`, then `<name>' in x` on the next line |
 | A value after a quote that is followed by a space and never closed (accepted on 2026-12-28, on the same condition) | `got ' <name> and more` |
 
 The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
