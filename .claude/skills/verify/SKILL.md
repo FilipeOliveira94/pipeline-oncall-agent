@@ -34,7 +34,7 @@ The loop for a test that must run many times:
 - **A saved diagnosis or transcript:** `uv run pipeline-oncall show <file>`; `tests/fixtures/eval_run/transcripts/` has some. `uv run pipeline-oncall spending` costs nothing.
 - **`diagnose`:** write a throwaway test under `tests/` like the `diagnose` fixture in `tests/test_diagnose_command.py`: stand-in model, fake key, incident and output in `tmp_path`. The fixture captures the command's output, so print the text it returns, run with `-s`, read it and the saved file, then delete the test. Under `tests/` the spending record is a temporary one.
 - **`evals.split`:** call `main(argv, places=...)` with every path of `Places` temporary.
-- **`evals.produce`:** `places` is not enough: `stack` and `incidents` default to the real throwaway stack and its saved changes, and `down` removes both. Pass all three as `tests/test_produce_stack.py` does, with a stand-in Docker and temporary folders.
+- **`evals.produce`:** `places` is not enough: `stack` and `incidents` default to the real throwaway stack and its saved changes, and `down` removes both. Pass all three, with a stand-in Docker and temporary folders (`tests/test_produce_stack.py` has the stand-ins).
 - **`evals.run score`:** on a copy of a run, never on a recorded one. **`report`** reads a whole repository: build one in `tmp_path` with `build_repo` of `tests/eval_repo.py`, as `tests/test_eval_report.py` does.
 
 Read what the command prints as the person would: does each sentence hold for this data, and does doing what it says work?
