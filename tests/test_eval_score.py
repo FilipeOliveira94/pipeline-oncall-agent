@@ -49,7 +49,6 @@ def gives(cause, thing, tables, *cited, confidence="high") -> Conversation:
         "object": thing,
         "claims": [{"text": "x", "evidence_ids": list(ids)} for ids in cited],
         "affected_tables": tables,
-        "runbook_section": None,
         "confidence": confidence,
     }
     step = Form(kind="form", input=answer, refused=None, problem=None)

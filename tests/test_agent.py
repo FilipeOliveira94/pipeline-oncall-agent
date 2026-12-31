@@ -95,13 +95,11 @@ def test_an_id_from_the_same_turn_does_not_count_yet(ask) -> None:
 
 def test_a_mistake_of_shape_goes_back_without_its_value(ask) -> None:
     wrong = RIGHT | {"object": {"kind": "service", "name": f"secret{PASSWORD}"}}
-    unread = UNKNOWN | {"runbook_section": "memory#Next step"}
-    model = Model(calls(("answer", wrong)), calls(("answer", unread)), calls(("answer", UNKNOWN)))
+    model = Model(calls(("answer", wrong)), calls(("answer", UNKNOWN)))
     found = ask(model)
-    assert (found.ended, found.refusals("form")) == (Ended.ANSWERED, 2)
+    assert (found.ended, found.refusals("form")) == (Ended.ANSWERED, 1)
     assert "object.name" in results(model.bodies[1])[0]["content"]
     assert PASSWORD not in results(model.bodies[1])[0]["content"]
-    assert "runbook_section" in results(model.bodies[2])[0]["content"]
 
 
 def test_unknown_is_an_answer_and_the_prompt_says_when(ask) -> None:

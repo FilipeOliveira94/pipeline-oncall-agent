@@ -18,7 +18,6 @@
           "object": null,
           "claims": [{"text": "No new file had arrived", "evidence_ids": ["logs/bronze-1:1"]}],
           "affected_tables": [],
-          "runbook_section": null,
           "confidence": "medium"
         },
         "refused": null,

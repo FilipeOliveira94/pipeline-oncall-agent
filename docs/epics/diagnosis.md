@@ -12,7 +12,7 @@ The agent that reads the evidence of a pipeline failure and names its cause with
 All of 2026-12-26, approved by Filipe with the plan of the repository setup PR.
 
 - **No agent framework.** The official Anthropic SDK and our own loop, about 100 lines, so that redaction, citation check, spending limit and recording sit at each step.
-- **The answer is a form:** cause from a closed list, object at fault, evidence for each claim, affected tables, runbook section, confidence. Current Sonnet and Opus models refuse a forced tool call, so the prompt asks for the form and the loop checks it.
+- **The answer is a form:** cause from a closed list, object at fault, evidence for each claim, affected tables, confidence. Current Sonnet and Opus models refuse a forced tool call, so the prompt asks for the form and the loop checks it.
 - **Collectors have two backends, recorded and live,** behind one interface. The same agent runs on both.
 - **Evidence has a stable id and a link.** An invented id sends the form back, at most twice.
 - **Logs are cut, not returned whole.** One Silver log of the platform is 12 MB (measured), about 3 million tokens (estimate), more than any model takes.
@@ -62,10 +62,20 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **`pipeline-oncall diagnose` always spends from the $5 of the dry stage.** Development and final runs go through the evaluation, which records what they need.
 - **The conversation only grows.** Sonnet and Opus refuse one whose earlier part has changed, so nothing is shortened or taken out on the way.
 - **The arguments of a tool follow a strict schema and are checked again in code.** They are names, times and a text to search, never a path. A tool's result is JSON inside a tool result, and our own instructions never stand there.
-- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15, POA-16) have to do with one more null or give something up. A test counts them.
+- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15) have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
 - **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-48 closed or decided first.
+
+With the plan of POA-16, approved by Filipe on 2026-12-28:
+
+- **Code picks the runbook from the cause** (`diagnosis/next_step.py`) and prints its whole `Next step` with a link. It is never run and not saved with the diagnosis. The model gets no runbook text: it would cost tokens in every request, and the `Symptoms` tables nearly give the cause away. So the form has no field for a runbook.
+- **`transform_defect` shows the dbt runbook,** also when the wrong code is a Bronze or Silver script. The platform has no runbook for that.
+- **The runbooks are an unchanged copy of the platform's `docs/runbooks/` at one commit.** A section that disappears there is noticed when the copy is renewed. To renew it, delete `src/pipeline_oncall_agent/platform/docs`, run the command below, and set the new `COMMIT` in `next_step.py` and `TREE` in `tests/test_next_step.py`. Then read what changed: a text that mentions planted defects, the simulator or the benchmark goes to Filipe first.
+
+```sh
+git -C <platform checkout> archive <commit> docs/runbooks | tar -x -C src/pipeline_oncall_agent/platform
+```
 
 ## What the redaction does not catch
 

@@ -1,4 +1,5 @@
-"""What agent code may not import: the benchmark, and the loader that has no gate."""
+"""What agent code may not import: the benchmark, the loader that has no gate, and what runs a
+command."""
 
 import ast
 import re
@@ -50,6 +51,20 @@ def uses_ungated_loader(code: str) -> bool:
     return star or "load_evidence" in names(code)
 
 
+def runs_something(code: str) -> bool:
+    """`system` alone is also our name for the model's prompt."""
+    starts = (
+        r"(subprocess|multiprocessing|pty|popen|(posix_)?spawn|fork|exec([lv]|$)|eval$|create_sub)"
+    )
+    by_name = any(re.match(starts, name, re.IGNORECASE) for name in names(code))
+    return by_name or bool(re.search(r"\bos\.system\b|\bos import .*\bsystem\b", code))
+
+
+def test_agent_code_runs_no_command() -> None:
+    """It shows the commands of the runbooks, for a person."""
+    assert modules(runs_something) == set()
+
+
 def test_agent_code_does_not_import_the_benchmark() -> None:
     files = sorted(SRC.rglob("*.py"))
     assert SRC / "pipeline_oncall_agent" / "gate.py" in files
@@ -99,3 +114,23 @@ def test_each_way_to_import_the_benchmark_is_caught(code: str) -> None:
 )
 def test_each_way_around_the_gate_is_caught(code: str) -> None:
     assert uses_ungated_loader(code)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import subprocess",
+        "from subprocess import run",
+        "__import__('subprocess')",
+        "import os\nos.system('make')",
+        "from os import path, system",
+        "import os\nos.popen('make')",
+        "import os\nos.execvp('make', [])",
+        "import os\nos.posix_spawn('make', [], {})",
+        "import asyncio\nasyncio.create_subprocess_shell('make')",
+        "exec('x')",
+        "eval('x')",
+    ],
+)
+def test_each_way_to_run_a_command_is_caught(code: str) -> None:
+    assert runs_something(code)

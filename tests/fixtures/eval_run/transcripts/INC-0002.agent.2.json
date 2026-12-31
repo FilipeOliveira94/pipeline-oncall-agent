@@ -18,7 +18,6 @@
           "object": {"kind": "task", "name": "transform_lakehouse.bronze"},
           "claims": [{"text": "The drop is late", "evidence_ids": ["airflow_runs:1"]}],
           "affected_tables": ["bronze.bioguardia_ops__patrols"],
-          "runbook_section": null,
           "confidence": "high"
         },
         "refused": null,

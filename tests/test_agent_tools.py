@@ -56,11 +56,6 @@ def test_all_the_tools_together_fit_the_smallest_model() -> None:
     assert len([p for tool in TOOLS for p in parts(tool["input_schema"]) if "anyOf" in p]) <= 16
 
 
-def test_no_runbook_section_can_be_named_yet() -> None:
-    [form] = [tool for tool in TOOLS if tool["name"] == "answer"]
-    assert form["input_schema"]["properties"]["runbook_section"]["type"] == "null"
-
-
 # One good call for each tool, and an id that it has to show.
 GOOD = {
     "list_runs": ({"dag_id": None, "state": "failed"}, "airflow_runs:2"),

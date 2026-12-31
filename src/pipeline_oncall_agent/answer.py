@@ -3,16 +3,10 @@
 import re
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 from pipeline_oncall_agent.causes import CAUSES, UNKNOWN, Cause, ObjectKind
 from pipeline_oncall_agent.schema import EvidenceId, Strict, TableName, Text
-
-# The headings that every runbook has (ODP-217). The runbook ids are not fixed yet.
-RunbookSection = Annotated[
-    str,
-    StringConstraints(pattern=r"^[^\s#]+#(Symptoms|Confirm|Next step|Do not|Verify the fix)$"),
-]
 
 _OBJECT_NAMES: dict[ObjectKind, tuple[str, str]] = {
     "table": (r"[a-z0-9_]+\.[a-z0-9_]+", "<schema>.<table>"),
@@ -103,7 +97,6 @@ class Answer(Verdict):
     # One flat list, so an error names the field "cause" and nothing else.
     cause: Literal[*(cause.value for cause in Cause), UNKNOWN]
     claims: tuple[Claim, ...]
-    runbook_section: RunbookSection | None
     confidence: Literal["high", "medium", "low"]
 
     @field_validator("claims")

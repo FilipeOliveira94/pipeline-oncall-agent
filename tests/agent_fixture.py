@@ -32,7 +32,6 @@ RIGHT = {
         "bioguardia_operations.fct_bioguardia_operations_quality_findings",
     ],
     "claims": [{"text": "Trino reached its memory limit", "evidence_ids": ["logs/dbt_build-1:4"]}],
-    "runbook_section": None,
     "confidence": "high",
 }
 UNKNOWN = {
@@ -40,7 +39,6 @@ UNKNOWN = {
     "object": None,
     "affected_tables": [],
     "claims": [],
-    "runbook_section": None,
     "confidence": "low",
 }
 READ_LOG = (
