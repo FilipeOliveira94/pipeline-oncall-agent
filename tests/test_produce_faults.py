@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from evals.catalogue import RETIRED
+from evals.produce.__main__ import main
 from evals.produce.files import FAULTS, Fault, FaultError
 from evals.produce.incident import NOT_YET, Incidents, outcome
 from evals.produce.stack import StackError
@@ -54,9 +56,9 @@ def incidents(tmp_path: Path) -> Incidents:
 
 
 def complete(incidents: Incidents) -> Incidents:
-    """With a made-up script for each failure that has none, so hidden ids are accepted."""
+    """With a made-up script for each of the 18 that have none, so hidden ids are accepted."""
     empty = Fault(lambda entry, store: {}, lambda entry, store, now: None)
-    faults = {**dict.fromkeys(range(1, 21), empty), **FAULTS}
+    faults = {**dict.fromkeys(set(range(1, 21)) - RETIRED, empty), **FAULTS}
     return Incidents(incidents.store, incidents.places, faults, incidents.saved)
 
 
@@ -95,6 +97,14 @@ def test_a_start_that_stops_halfway_undoes_itself(incidents: Incidents, number: 
     assert line == f"{PUBLIC}{number:02x}: failed: ConnectionError"  # Its text has a row value.
     assert dict(incidents.store) == before
     assert not list(incidents.saved.iterdir())
+
+
+def test_what_was_started_is_undone_without_its_entry(incidents: Incidents) -> None:
+    before = dict(incidents.store)
+    assert outcome(incidents, "start", f"{PUBLIC}01")[0] is True
+    (incidents.places.public / f"{PUBLIC}01.json").write_text("{")
+    assert outcome(incidents, "undo", f"{PUBLIC}01") == (True, f"{PUBLIC}01: ok")
+    assert dict(incidents.store) == before
 
 
 def test_a_planted_defect_is_checked_and_not_made(incidents: Incidents) -> None:
@@ -137,7 +147,7 @@ def test_the_deadline_must_have_passed_by_the_hours_of_the_entry(incidents: Inci
 
 
 def test_an_incident_without_a_script_or_an_id_is_refused(incidents: Incidents) -> None:
-    for number in (12, 21):
+    for number in (20, 21):
         assert "no script" in outcome(incidents, "start", f"{PUBLIC}{number:02x}")[1]
     assert outcome(incidents, "start", "INC-ffff")[1] == "refused: there is no such incident"
     assert MARKER not in outcome(incidents, "start", f"../{MARKER}")[1]
@@ -154,6 +164,27 @@ def test_a_kept_aside_id_is_refused_unread_until_all_scripts_exist(
     incomplete = complete(incidents)
     del incomplete.faults[20]
     assert outcome(incomplete, action, f"{HIDDEN}01") == (False, f"refused: {NOT_YET}")
+    # With all 18 it is accepted, and then its missing file is what fails.
+    assert len(complete(incidents).faults) == 18
+    assert outcome(complete(incidents), action, f"{HIDDEN}01") == (False, f"{HIDDEN}01: failed")
+
+
+def contents(folder: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize("action", ["start", "check", "undo"])
+@pytest.mark.parametrize("half", [PUBLIC, HIDDEN], ids=["public", "hidden"])
+@pytest.mark.parametrize("number", sorted(RETIRED))
+def test_a_retired_incident_is_named_and_changes_nothing(
+    incidents: Incidents, capfd: pytest.CaptureFixture[str], number: int, half: str, action: str
+) -> None:
+    whole, incident_id = complete(incidents), f"{half}{number:02x}"
+    store, files = dict(whole.store), contents(whole.places.public.parent)
+    assert main([action, incident_id], whole.places, incidents=whole) == 1
+    assert "".join(capfd.readouterr()) == f"{incident_id}: retired\n"
+    assert dict(whole.store) == store
+    assert contents(whole.places.public.parent) == files
 
 
 def test_of_a_kept_aside_incident_only_the_id_and_the_result_are_shown(
@@ -161,7 +192,7 @@ def test_of_a_kept_aside_incident_only_the_id_and_the_result_are_shown(
 ) -> None:
     whole = complete(incidents)
     before = dict(whole.store)
-    for number in range(1, 13):
+    for number in range(1, 11):
         incident_id = f"{HIDDEN}{number:02x}"
         for action in ("start", "check", "undo"):
             assert outcome(whole, action, incident_id) == (True, f"{incident_id}: ok")

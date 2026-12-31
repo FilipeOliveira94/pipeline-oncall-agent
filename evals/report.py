@@ -43,6 +43,11 @@ incidents only: the facts, ids and tables of one incident are not independent.
 - Several evidence ids may prove one fact, which gives more generous numbers than a flat list of \
 ids.
 - Worst takes each column by itself. A dash means that a column has no worst or no value."""
+_ABOUT_THE_RETIRED = """\
+Two of the first 24 scenarios, a process out of memory and a full disk, were retired before \
+anything was recorded: we could not make the memory failure happen reliably, and the disk failure \
+was its pair in the other half. No incident tests `resource_exhausted`, so this result says \
+nothing about how well the agent finds it."""
 
 # One conversation with its score.
 Scored = tuple[Transcript, Score]
@@ -178,6 +183,7 @@ class _Report:
             *(opening if self.run.info.stage is Stage.DEVELOPMENT else []),
             self._about(),
             _ABOUT_THE_NUMBERS,
+            _ABOUT_THE_RETIRED,
             *self._right(),
             *self._by_kind(_RIGHT, "Right answers by kind of incident"),
             *self._by_kind(_ALONE, "Cause alone by kind of incident"),

@@ -12,7 +12,7 @@ Attributes only. Scope and acceptance live in each GitHub issue; order lives in 
 
 ## v0.1.0 Cited diagnosis with measured accuracy
 
-Value: the agent names the cause of a pipeline failure with cited evidence, and its accuracy on 12 incidents nobody tuned on is published from a recorded run.
+Value: the agent names the cause of a pipeline failure with cited evidence, and its accuracy on 11 incidents nobody tuned on is published from a recorded run.
 
 | ID | Title | Epic | Type | Milestone | Expected/Seen Risk | Expected/Seen Size | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-16](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/16) | Next step from the runbook | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Lo/- | Sm/- | Planned |
 | [POA-17](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/17) | Live mode with the agent's own read-only accounts | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-18](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/18) | Record 12 incidents: files, delivery, contracts, records, healthy runs | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
-| [POA-19](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/19) | Record 10 incidents: services, resources, credentials, transforms, open checks | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-19](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/19) | Record 8 incidents: services, credentials, transforms, open checks | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-20](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/20) | Record the 2 stream incidents | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-21](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/21) | Baselines, tuning and the choice of model | evals | research | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-22](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/22) | Final run on the kept-aside incidents, README and demo | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
@@ -47,6 +47,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48) | Secret forms outside the list | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-53](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/53) | Two defects in the cleaning of a log line | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-59](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/59) | A value that runs over several log lines | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
+| [POA-55](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/55) | Scenarios 11 and 12 are retired | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
 

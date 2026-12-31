@@ -12,13 +12,13 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from eval_repo import HEALTHY, IDS, build_repo, change
+from eval_repo import HEALTHY, IDS, build_repo, change, write_entry
 from model_standin import KEY, SONNET, Model, fails, says
 from pydantic import BaseModel
 
 from evals import runner
 from evals.arms import ARMS, ArmSetup
-from evals.catalogue import Entry
+from evals.catalogue import RETIRED, Entry
 from evals.expected import AnswerKey
 from evals.incident_set import SetEntry, build_set
 from evals.record import Arm, load_run
@@ -334,27 +334,19 @@ def test_a_key_given_as_an_option_is_not_repeated(repo, capsys) -> None:
     assert "abcdefghij" not in capsys.readouterr().err
 
 
-def write_entry(repo: Path, like: str, incident_id: str, **changed) -> None:
-    data = json.loads((ROOT / f"evals/incidents/{like}.json").read_text())
-    folder = repo / "evals/incidents"
-    folder.mkdir(exist_ok=True)
-    content = data | {"incident_id": incident_id} | changed
-    (folder / f"{incident_id}.json").write_text(json.dumps(content))
-
-
 def test_a_development_run_has_every_entry_and_no_pilot(repo, run, capsys) -> None:
     """INC-0002 is recorded and has no entry here, as a pilot."""
     development = ("--stage", "development", *DRY[2:])
     question = "Why is patrol coverage old?"
-    write_entry(repo, "INC-e35b", "INC-0001", question=question)
-    write_entry(repo, "INC-e35b", "INC-0003")
+    write_entry(repo, "INC-0001", 1, question=question)
+    write_entry(repo, "INC-0003", 3)
     commit(repo)
     model = always()
     assert run(model, *development) == 1
     assert "no recording yet: INC-0003" in capsys.readouterr().err
 
     (repo / "evals/incidents/INC-0003.json").unlink()
-    write_entry(repo, "INC-e35b", "INC-0001", question="Another?")
+    write_entry(repo, "INC-0001", 1, question="Another?")
     commit(repo)
     assert run(model, *development) == 1
     assert "INC-0001: the question or the origin is not the one of its entry" in (
@@ -362,11 +354,41 @@ def test_a_development_run_has_every_entry_and_no_pilot(repo, run, capsys) -> No
     )
     assert nothing_happened(repo, model)
 
-    write_entry(repo, "INC-e35b", "INC-0001", question=question)
+    write_entry(repo, "INC-0001", 1, question=question)
     commit(repo)
     assert run(model, *development, "--incident", "INC-0002") == 1
     assert run(model, *development) == 0
     assert list(load_run(only_run(repo)).incidents) == ["INC-0001"]
+
+
+def build_half(repo: Path) -> None:
+    """All 12 are recorded, and the origins are the ones of their entries."""
+    build_repo(repo)
+    for i in IDS:
+        origin = "normal" if i in HEALTHY else "injected"
+        about = repo / "evals/answers" / i / "about.json"
+        change(about, lambda data, origin=origin: data.update(origin=origin))
+
+
+@pytest.mark.parametrize("retired", sorted(RETIRED))
+def test_a_development_run_does_not_need_the_retired_one(repo, run, capsys, retired) -> None:
+    build_half(repo)
+    write_entry(repo, IDS[0], retired)
+    commit(repo)
+    for i in IDS[:2]:
+        shutil.rmtree(repo / "evals/answers" / i)
+    commit(repo)
+    model, options = always(), ("--stage", "development", *DRY[2:])
+    assert run(model, *options) == 1
+    assert capsys.readouterr().err.endswith(f"no recording yet: {IDS[1]}\n")
+    assert nothing_happened(repo, model)
+
+    git(repo, "checkout", "-q", "HEAD~1", "--", f"evals/answers/{IDS[1]}")
+    commit(repo)
+    assert run(model, *options) == 0
+    path = only_run(repo)
+    assert list(load_run(path).incidents) == IDS[1:] and len(model.requests) == 11
+    assert main(["report", str(path)]) == 0
 
 
 # --- Stops
@@ -539,13 +561,7 @@ def test_a_run_does_not_go_on_where_its_costs_are_not_known(
 
 def test_a_report_of_one_run_does_not_stop_another(repo, run) -> None:
     """The reports are of runs that the runner made, not of files built by a test."""
-    build_repo(repo)
-    for i in IDS:
-        about = repo / "evals/answers" / i / "about.json"
-        origin = "normal" if i in HEALTHY else "injected"
-        change(about, lambda data, origin=origin: data.update(origin=origin))
-        like = "INC-488e" if i in HEALTHY else "INC-e35b"
-        write_entry(repo, like, i, question=json.loads(about.read_text())["question"])
+    build_half(repo)
     commit(repo)
     options = ("--stage", "development", *DRY[2:])
     assert run(Model(says(), fails(400)), *options) == 1

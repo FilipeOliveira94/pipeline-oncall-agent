@@ -32,6 +32,10 @@ FailureKind = Literal[
     "stream",
 ]
 FAILURE_KINDS: tuple[str, ...] = FailureKind.__args__
+# Never made, recorded or run (POA-55): the memory failure did not happen reliably, and the disk
+# failure is its pair in the other half. Their entries stay, for the hashes and the draw. Nothing
+# public may say which of the two is in which half.
+RETIRED = frozenset({11, 12})
 # The dates and tables that this seed breaks are in the platform's public docs.
 PUBLIC_SEED = 7
 
