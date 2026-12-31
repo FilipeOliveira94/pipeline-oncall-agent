@@ -17,7 +17,7 @@ from typing import Any, Protocol, get_args
 from pipeline_oncall_agent.collectors.gaps import Window, gaps
 from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_of
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result, Row
-from pipeline_oncall_agent.collectors.logs import pick, read_line
+from pipeline_oncall_agent.collectors.logs import pick, read_line, too_long
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
 from pipeline_oncall_agent.collectors.tables import (
@@ -37,13 +37,12 @@ from pipeline_oncall_agent.evidence import (
 from pipeline_oncall_agent.gate import FINDING_TABLES
 from pipeline_oncall_agent.schema import Strict
 
-# A longer line is cut here, before the cleaning. Its last part is then dropped, because
-# the cut can be in the middle of a value.
-MAX_LINE = 100_000
-_DROPPED_AT_A_CUT = 1_000
-# A longer text of a record is not shown at all: the cleaning would take too long, and a part
-# of it could hold half of a value.
+# A longer text of a line or a record is not shown at all: the cleaning would take too long,
+# and a part of it could hold half of a value.
 MAX_TEXT = 100_000
+# A longer line is not even read. As it stands in the log, where a text of ``MAX_TEXT`` can
+# take six times as much: "ã" is \u00e3 there.
+MAX_RAW_LINE = 1 << 20
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
 
@@ -371,8 +370,8 @@ class Collectors:
         return self._backend.rows(kind, where, before, self._limits.records)
 
     def log_lines(self, source: TaskSource | ServiceSource) -> Iterator[LogLine]:
-        """Every line of a log, clean, and shortened only when it is longer than ``MAX_LINE``.
-        For the recorder, not for a model.
+        """Every line of a log, clean, and whole but for one that is too long to show. For the
+        recorder, not for a model.
 
         A log that is not there is a ``LookupError``, so nobody takes it for an empty one.
         """
@@ -395,13 +394,27 @@ class Collectors:
                 if self._clean(name) != name:
                     raise HoldsAValue("the name of this log holds a value that may not be shown")
                 checked.add(file)
-            time, text = read_line(line.text)
-            cut = len(text) > MAX_LINE
-            text = self._clean(text[:MAX_LINE])
-            if cut:
-                text = text[:-_DROPPED_AT_A_CUT]
-            time = time and self._clean(time)[:_LONGEST_TIME]
-            yield LogLine(line.id, line.link, time, text, cut)
+            yield LogLine(line.id, line.link, *self._clean_line(line.text))
+
+    def _clean_line(self, raw: str) -> tuple[str | None, str]:
+        """The time and the text. Read and cleaned until nothing changes, because a recording
+        is read again: a text can be a record itself, or have an escape in two halves."""
+        if len(raw) > MAX_RAW_LINE:
+            return None, too_long(f"more than {MAX_RAW_LINE:,}")
+        time, text = read_line(raw)
+        if time and len(time) <= _LONGEST_TIME:
+            time = self._clean(time)
+        if time and len(time) > _LONGEST_TIME:  # Also when the markers made it longer.
+            time = None
+        size = len(text)
+        for _ in range(_MOST_ROUNDS):
+            clean = text if len(text) > MAX_TEXT else self._clean(text)
+            if len(clean) > MAX_TEXT:  # Also when the markers made it longer.
+                return time, too_long(f"{size:,}")
+            text = read_line(clean)[1]
+            if text == clean:
+                return time, text
+        return time, "[removed:value]"
 
     def _result(self, found: Found[Record]) -> Result:
         items: list[Record] = []

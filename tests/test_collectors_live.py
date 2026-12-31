@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import random
 import re
+import shutil
 import socket
 from collections.abc import Callable
 from dataclasses import replace
@@ -309,9 +310,55 @@ def test_a_long_log_without_line_breaks_and_with_odd_bytes(platform: Platform) -
     name = f"{DBT_LOG}/attempt=1.log"
     platform.objects[name] = b"x" * 5_000_000 + b"\nERROR \xff\xfe odd\r\nlast"
     lines = Buckets.lines(platform.live(gate())._buckets, name)
-    assert [len(line) for line in lines] == [1 << 20, len("ERROR xx odd\r"), 4]
+    assert [len(line) for line in lines] == [(1 << 22) + 1, len("ERROR xx odd\r"), 4]
     result = Collectors(platform.live(gate())).read_log(DBT)
     assert [line.text for line in result.lines[1:]] == ["ERROR \ufffd\ufffd odd", "last"]
+
+
+FILL = "a " * 60_000
+SPACE = f"got ' ZEBRA {FILL}' end"
+QUOTES = f'got \\" ZEBRA \\\\\\"x\\\\\\" {FILL}\\" end'
+MARKERS = "'ZEBRA b' " * 9_999
+
+
+@pytest.mark.parametrize(
+    ("long", "size"),
+    [
+        (SPACE, len(SPACE)),
+        (QUOTES, len(QUOTES)),
+        (json.dumps({"event": SPACE}), len(SPACE)),
+        (MARKERS, len(MARKERS.rstrip())),  # Too long only when it is clean.
+        # The reader of the bucket cuts these. Without its control characters the first is short.
+        ("got ' ZEBRA " + "\x01" * (5 << 20) + "' end", "more than 1,048,576"),
+        ("got ' ZEBRA " + "\U0001f600" * (1 << 20) + "' end", "more than 1,048,576"),
+    ],
+    ids=["space", "quotes", "record", "markers", "control", "letters"],
+)
+def test_a_line_that_is_too_long_shows_only_its_length(
+    platform: Platform, tmp_path: Path, long: str, size: int | str
+) -> None:
+    raw = "\n".join(["start", "before", long, "after", "ERROR last"])
+    platform.objects[f"{DBT_LOG}/attempt=1.log"] = raw.encode()
+    live = Collectors(platform.live(gate()))
+    lines = [line.text for line in live.log_lines(DBT)]
+    size = size if isinstance(size, str) else f"{size:,}"
+    note = f"[a line of {size} characters is not shown]"
+    assert lines == ["start", "before", note, "after", "ERROR last"]
+
+    shutil.copytree(FIXTURES / "incidents", tmp_path / "incidents")
+    file = tmp_path / "incidents" / "INC-0001" / "evidence" / "logs" / "dbt_build-1.log"
+    for text in (raw, "\n".join(lines)):  # The same log, and the recording of it.
+        file.write_text(text)
+        replay = Collectors(Recorded(Gate(tmp_path, "INC-0001")))
+        assert [line.text for line in replay.log_lines(DBT)] == lines
+        for search in (None, "ZEBRA", "characters"):
+            shown = log_content(live.read_log(DBT, search))
+            assert log_content(replay.read_log(DBT, search)) == shown
+            assert [text for _, text in shown["lines"]] == lines
+            assert shown["matches"] == []
+            assert shown["left_out"] == (
+                "1 lines are too long to show, and a search does not look into them",
+            )
 
 
 def test_every_request_was_allowed_by_the_gate_first(platform: Platform) -> None:

@@ -46,6 +46,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-39](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/39) | Answer instructions | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48) | Secret forms outside the list | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-53](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/53) | Two defects in the cleaning of a log line | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
+| [POA-59](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/59) | A value that runs over several log lines | diagnosis | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-55](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/55) | Scenarios 11 and 12 are retired | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
