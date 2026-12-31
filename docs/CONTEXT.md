@@ -58,7 +58,7 @@ Rule 5 used to list what to exclude. On 2026-12-26 ten more documents of the pla
 
 ## Releases
 
-**v0.1 Diagnosis.** Collectors, cited diagnosis and 24 incidents with known causes, 12 of them kept aside for the final run: truncated or missing files, schema changes, bad records, outages, injected infrastructure failures, and healthy runs. README with the problem, architecture, results, limits and a short recorded demo.
+**v0.1 Diagnosis.** Collectors, cited diagnosis and 22 incidents with known causes, 11 of them kept aside for the final run: truncated or missing files, schema changes, bad records, outages, injected infrastructure failures, and healthy runs. README with the problem, architecture, results, limits and a short recorded demo.
 
 **v0.2 RAG with a quality gate.** Incremental indexing; checks for freshness, duplicate chunks, retrieval recall and unsupported citations. A failed check blocks the index. The release reports whether RAG improved accuracy.
 
@@ -81,7 +81,7 @@ ODP-55, 56 and 59 (metrics, dashboards, alerts) are not needed here.
 ## Known limits
 
 - Most failures are planted or injected. The report separates them from real ones and shows every wrong diagnosis.
-- Incidents and expected causes are fixed before the agent is tuned. Development ones are committed; for the 12 kept aside, only their hashes are, until the final run. The hashes prove that nothing changed. They do not hide the causes, which can be worked out from the public list of scenarios.
+- Incidents and expected causes are fixed before the agent is tuned. Development ones are committed; for the 12 kept aside, one of them retired, only their hashes are, until the final run. The hashes prove that nothing changed. They do not hide the causes, which can be worked out from the public list of scenarios.
 - The platform is public, so a model trained later could have read about its planted defects. Reports name the model and the date.
 - It has no production users; nothing published claims otherwise.
 

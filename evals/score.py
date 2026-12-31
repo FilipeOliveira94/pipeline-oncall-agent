@@ -15,7 +15,7 @@ from pipeline_oncall_agent.conversation import Conversation, Ended
 
 
 class Outcome(StrEnum):
-    # The right cause and the right object. Only these count in "9 of 12".
+    # The right cause and the right object. Only these count in "9 of 11".
     RIGHT = "right"
     CAUSE_ALONE = "cause alone"
     WRONG = "wrong"

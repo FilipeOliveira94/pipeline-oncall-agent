@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from evals.arms import ARMS
-from evals.catalogue import load_entry
+from evals.catalogue import RETIRED, load_entry
 from evals.incident_set import IncidentSet, build_set, set_hash
 from evals.record import Arm, ModelUsed, Run, RunInfo, Spent, Transcript, load_run, write_text
 from evals.results import cost, sheet_text
@@ -111,8 +111,9 @@ def _arms(wanted: Mapping[Arm, int]) -> dict[Arm, int]:
 
 
 def _incident_set(repo: Path, stage: Stage) -> IncidentSet:
-    """Dry runs: what is recorded. Development: every entry, so that a run on some of them cannot
-    pass for one on all, and nothing but the entries. The pilots have a recording and no entry."""
+    """Dry runs: what is recorded. Development: every entry that is not retired, so that a run on
+    some of them cannot pass for one on all, and nothing but the entries. The pilots have a
+    recording and no entry."""
     if stage is Stage.FINAL:
         raise RunError("the final stage comes with POA-22")
     answers = repo / "evals" / "answers"
@@ -126,7 +127,7 @@ def _incident_set(repo: Path, stage: Stage) -> IncidentSet:
     entries = {}
     if stage is Stage.DEVELOPMENT:
         files = sorted((repo / "evals" / "incidents").iterdir())
-        entries = {entry.incident_id: entry for entry in map(load_entry, files)}
+        entries = {e.incident_id: e for e in map(load_entry, files) if e.scenario not in RETIRED}
         if missing := sorted(entries.keys() - recorded):
             raise RunError(
                 f"a development run needs every incident; no recording yet: {', '.join(missing)}"

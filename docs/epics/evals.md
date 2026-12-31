@@ -12,14 +12,14 @@ The recorded incidents, answers and runs that measure the agent's accuracy.
 All of 2026-12-26, approved by Filipe with the plan of the repository setup PR. The plan of POA-6 changed two of them, as marked.
 
 - **Scoring by plain code, no model as judge.** The cause comes from a closed list, so a comparison settles it. A judge would need its own evaluation first.
-- **24 incidents: two of each of ten failure kinds, and four healthy runs.** Half are for development and half are kept aside. Nothing is trained, so development needs one of each kind, and the half with the published number should not be the small one.
-- **Some failures are `indirect`:** the last 200 lines of the failing task do not name the cause. The platform's rejection messages already name the broken file, so a benchmark made only of those would prove that the log is good, not the agent. The first target was 10 of the 20 failures. Since POA-6 we expect 7, and the report gives the number that the recordings measure.
+- **24 incidents: two of each of ten failure kinds, and four healthy runs.** Half are for development and half are kept aside. Nothing is trained, so development needs one of each kind, and the half with the published number should not be the small one. Since POA-55, two are retired (below).
+- **Some failures are `indirect`:** the last 200 lines of the failing task do not name the cause. The platform's rejection messages already name the broken file, so a benchmark made only of those would prove that the log is good, not the agent. The first target was 10 of the 20 failures. Since POA-6 we expected 7, and since POA-55 it is 6 of 18 (below). The report gives the number that the recordings measure.
 - **Kept-aside incidents stay out of the repo until the final run.** The repo holds their ids and salted hashes. They run once. Their files are then committed, so CI can score the published number again. From then on the set is public, and a later version needs new incidents for a comparable number.
 - **Their supporting evidence is found by a script.** The catalogue has a rule for each incident, and the recorder turns it into evidence ids, so no agent has to read the folder.
 - **Recording waits for ODP-54 and ODP-57,** because both change what a log and a lineage event look like. Since POA-6, the landing incidents also wait for ODP-219, and the stream ones for ODP-219 and ODP-220. Three pilot incidents, outside the 24, come first.
 - **Recording uses its own Compose stack** on fresh volumes, scale 0.1, with seeds other than 7: the dates and tables that seed 7 breaks are in the platform's public docs. Never the history stack of `governed-metrics-mcp`.
 - **Two baselines:** regex rules over the last 200 log lines, and the same model with those lines and no tools.
-- **Three runs per incident in the final run.** The report shows each run, the mean and the worst, and writes "9 of 12", not only a percentage.
+- **Three runs per incident in the final run.** The report shows each run, the mean and the worst, and writes "9 of 11", not only a percentage.
 - **The harness starts from `governed-metrics-mcp`** (`evals/harness/`, commit `e1dbbde`), copied with the source noted. Two users with different answer forms do not justify a shared package yet.
 - **$60 is a hard ceiling for v0.1, not a target:** $5 dry runs, $35 development, $20 final run. Spending is reported to Filipe after each stage, and raising any limit is Filipe's decision. Before tuning starts, its issue proposes the cheapest design that still answers the question.
 
@@ -32,8 +32,8 @@ With the plan of POA-4, also approved by Filipe on 2026-12-26 ([incident format]
 
 With the plan of POA-6, also approved by Filipe on 2026-12-26 ([the 24 scenarios](../incident-format.md#the-catalogue)):
 
-- **4 of the 12 kept-aside incidents are hard,** so the published number says something about more than easy logs. Reading the platform's code showed that most of the first 20 failures were easy, so six scenarios were replaced.
-- **The draw is random within rules:** one of each pair of failures and two healthy runs per half, and exactly 4 of the 7 hard failures aside. Each half has its own simulator seed.
+- **4 of the 12 kept-aside incidents are hard,** so the published number says something about more than easy logs. Reading the platform's code showed that most of the first 20 failures were easy, so six scenarios were replaced. This is a fact of the draw, from before POA-55 (below).
+- **The draw is random within rules:** one of each pair of failures and two healthy runs per half, and exactly 4 of the 7 hard failures aside. Each half has its own simulator seed. The draw stays as it was after POA-55 (below).
 - **An affected table is every table that the failure left with missing, wrong or old data,** in any layer, the one at fault included. For a healthy run there are none. Filipe decided this on 2026-12-27, in place of "Gold tables only", and approved [how the list is made](../incident-format.md#affected-tables) with the plan of POA-30. The platform's own bookkeeping tables never count. The report also shows the overlap on the Gold tables alone, beside the main score over all layers, because the Bronze and Silver tables can outnumber the Gold ones.
 - **When a contract type changes and nothing is rebuilt, the object is the Gold mart whose type test fails.** It is the first table where the problem shows.
 - **A rejected drop has the cause of its rejection, also when the landing succeeds.** The new tie-break in `causes.py` says so. Without it, "healthy" could be a right answer to a corrected export that never landed.
@@ -48,7 +48,7 @@ With the plan of POA-5, also approved by Filipe on 2026-12-26:
 With the plan of POA-13, approved by Filipe on 2026-12-27:
 
 - **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure), POA-36). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
-- **The fault injection is three PRs:** files and delivery (POA-13), the batch steps (POA-33) and the stream (POA-34). The scripts refuse every kept-aside id until all 20 failures exist. With only some of them, a refusal of one id and not of another would say which kind it is.
+- **The fault injection is three PRs:** files and delivery (POA-13), the batch steps (POA-33) and the stream (POA-34). The scripts refuse every kept-aside id until the 18 failures that are not retired exist. With only some of them, a refusal of one id and not of another would say which kind it is.
 - **The scripts bring their own stack,** `odp-lab`, unpacked from a commit of the platform into a folder outside both repos. The name is fixed in the code and neutral, because container names reach Java's error texts.
 
 With the plan of POA-33, approved by Filipe on 2026-12-28:
@@ -59,7 +59,7 @@ With the plan of POA-33, approved by Filipe on 2026-12-28:
 
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 
-- **"9 of 12" counts only answers with the right cause and object.** The right cause alone scores 0.5 and has a column of its own.
+- **"9 of 11" counts only answers with the right cause and object.** The right cause alone scores 0.5 and has a column of its own.
 - **Confident and wrong is high confidence in a wrong cause or in a named object that is wrong,** because the on-call person would restart the wrong service. An answer that names no object is not counted.
 - **A mistake of shape is not a wrong diagnosis.** In the first full run of `governed-metrics-mcp`, two of three "wrong" answers had the right values in another shape. Here the form goes back, and a conversation without a valid form is "no valid answer", apart from the wrong ones.
 - **A run keeps its own copy of the answers and the prices.** Its score and cost stay the same when an answer, a recording or a price changes later.
@@ -78,10 +78,17 @@ With the plan of POA-28, approved by Filipe on 2026-12-27:
 With the plan of POA-29, approved by Filipe on 2026-12-27:
 
 - **Only counts of incidents get a 95% range.** The facts, ids and tables of one incident are not independent, so a range on their counts would promise too much.
-- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 12 incidents this needs at least 6 to 0.
+- **Two arms differ only when a two-sided sign test over the incidents gives p < 0.05.** An arm is better on an incident when a larger share of its repetitions is right, so 3 of 3 beats 2 of 3. With 11 incidents this still needs at least 6 to 0.
 - **A request with no known cost does not stop a report.** After a timeout nobody knows what was billed. The report lists such a request with the most it can have cost. The known cost has to match the spending record exactly.
 - **The report prints no text of a model.** It shows the names of causes, objects and tables, and evidence ids, each only when it is on a list from the recorded evidence, and it links the transcript. A value quoted from a log cannot reach the published page through it.
 - **The reason for a changed answer is read from the repo, not from the run.** A forgotten one can still be written after a run that cost money.
+
+With the plan of POA-55, approved by Filipe on 2026-12-28:
+
+- **Scenarios 11 and 12 are retired: never made, recorded or run.** Four attempts could not make the memory failure of 11 happen reliably on the real stack. The full disk of 12 was never tried. It goes because it is the pair of 11, and one of each pair is in each half. What remains is 22 incidents, 11 in each half: 18 failures of nine kinds, 6 of them expected to be hard, and four healthy runs.
+- **This is a weakness of the benchmark, and every report says so.** It leaves out a kind of failure because it was hard to make, not because it is rare. No answer of a model played a part, because nothing was recorded yet. `resource_exhausted` stays in the agent's list of causes: it is a common real failure, and taking it out would fit the agent to the benchmark.
+- **A public list of the two scenario numbers does it** (`RETIRED` in [`catalogue.py`](../../evals/catalogue.py)). The entries, the hashes, the draw and the settings contract stay as they were, so all of them can still be checked.
+- **The retired kept-aside id may become public before the final run,** when a script first prints `<id>: retired` for it. Hiding it would take false output and a made-up hash. No run asks about that id, so knowing it helps no answer, and it says nothing about the other 11 except that none of them is one of these two scenarios.
 
 ## Making a run
 
@@ -109,7 +116,7 @@ uv run python -m evals.run report evals/runs/<id>
 
 It writes `evals/reports/<id>.md`, or says why the run gets none, and then writes nothing. The rules are in [`publish.py`](../../evals/publish.py):
 
-- **What gets a report:** a development or final run that asked all 12 incidents of its half, is complete, ran on committed code, and whose cost is the settled total in its `spending.json`.
+- **What gets a report:** a development or final run that asked all 11 incidents of its half that are not retired, is complete, ran on committed code, and whose cost is the settled total in its `spending.json`.
 - **Changed answers:** this run and every earlier one on the same incidents, dry and stopped ones too, are compared with the answers in the repo. A difference that `changes.json` does not explain stops the report. For a run with kept-aside incidents, the corrections in `kept_aside.json` are listed too.
 - **A final run** gets its report after its answers and evidence are committed, because the comparison needs them.
 - **A later run changes the text** of an older report, because it lists the other runs. So CI does not compare reports.
@@ -128,7 +135,7 @@ Worked out on 2026-12-26 from the [official prices](https://platform.claude.com/
 | --- | --- | --- | --- |
 | Dry runs | 15 runs on Sonnet | $3 | $5 |
 | Development | 4 tuning rounds, 3 models compared, model baseline | $25 | $35 |
-| Final run | 12 incidents, 3 times, agent and baseline | $9 with Sonnet, $17 with Opus | $20 |
+| Final run | 11 incidents, 3 times, agent and baseline | $8 with Sonnet, $16 with Opus | $20 |
 
 The development row is the most expensive design considered, not the one to run. POA-21 proposes a cheaper one first.
 
@@ -147,10 +154,11 @@ None yet.
 ## Limitations
 
 - Most failures are planted or injected, by the same person and the same kind of coding agent that built the benchmark. Reports say so and show every wrong diagnosis.
-- The hashes prove that a kept-aside answer did not change. They do not make it secret: POA-6 lists all 24 scenarios, so once the development half is committed, anyone can work out which ones are kept aside, the thread that tunes the agent included. The cause, and often the object at fault, follow from the scenario. What stays hidden is the evidence, the dates and the settings. The final README says so.
+- The hashes prove that a kept-aside answer did not change. They do not make it secret: POA-6 lists all 24 scenarios, so once the development half is committed, anyone can work out which ones are kept aside, the thread that tunes the agent included. The cause, and often the object at fault, follow from the scenario. What stays hidden is the evidence, the dates and the settings. The final README says so. For one kept-aside id, the retired one, a script may also say that it is retired.
 - Only the exact lines that prove a fact count as evidence, so citing the line beside one lowers recall and precision. It does not change the root-cause score.
-- With 12 kept-aside incidents, one answer moves the result by 8 points.
-- Five incidents fail in the same hourly check with the same words, and four of the seven hard ones depend on the stream. A weakness there weighs more than one incident.
+- With 11 kept-aside incidents, one answer moves the result by 9 points.
+- No incident tests `resource_exhausted`, so the result says nothing about how well the agent finds it.
+- Four incidents fail in the same hourly check with the same words, and three of the six hard ones depend on the stream. A weakness there weighs more than one incident.
 - What each scenario looks like comes from reading the platform's code, not from a run. The recordings may correct an entry, always with a public reason.
 - The private folder is on one PC and has no copy. If it is lost, a new half has to be written and drawn.
 

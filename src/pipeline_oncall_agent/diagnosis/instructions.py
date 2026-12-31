@@ -71,6 +71,5 @@ ANSWER_INSTRUCTIONS = "\n\n".join(
         "nothing contradicts them. The person acts on it without checking, so a wrong answer with "
         "high confidence is the worst one. `medium` when they fit best and one step is inferred. "
         "`low` when other causes are still possible.",
-        "**runbook_section**: null, unless you read that section.",
     )
 )

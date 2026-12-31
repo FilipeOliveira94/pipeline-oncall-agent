@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from evals.catalogue import Entry, load_entry
+from evals.catalogue import RETIRED, Entry, load_entry
 from evals.produce import files
 from evals.produce.batch import (
     STEP_FAULTS,
@@ -32,7 +32,7 @@ from evals.settings import CONTRACT, TELLING
 from evals.split import KeptAside, Places
 from pipeline_oncall_agent.schema import FormatError, check_incident_id, parse, read_text
 
-NOT_YET = "kept-aside incidents are refused until the scripts have all 20 failures"
+NOT_YET = "kept-aside incidents are refused until every failure that is not retired has a script"
 SAVED = Path.home() / ".local/share/pipeline-oncall-agent/changes"
 FAULTS: dict[int, Fault | StepFault] = {**files.FAULTS, **STEP_FAULTS}
 NOTE = "note.json"  # Only a failure of a batch step has one.
@@ -40,6 +40,10 @@ NOTE = "note.json"  # Only a failure of a batch step has one.
 
 class Refused(RuntimeError):
     """Decided before the entry is opened, so it says nothing about it."""
+
+
+class Retired(RuntimeError):
+    """Nothing is made for this incident. Safe to print for a kept-aside one too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +63,7 @@ class Incidents:
         check_incident_id(incident_id)
         text = read_text(self.places.kept_aside, "kept_aside.json")
         if incident_id in parse(KeptAside, text, "kept_aside.json").hashes:
-            if set(self.faults) != set(CONTRACT):
+            if not CONTRACT.keys() - RETIRED <= self.faults.keys():
                 raise Refused(NOT_YET)
             return True
         if not (self.places.public / f"{incident_id}.json").is_file():
@@ -100,6 +104,7 @@ class Incidents:
     def undo(self, incident_id: str) -> None:
         saved = self._folder(incident_id)
         if not saved.is_dir():
+            self._entry(incident_id)  # A retired one says so. What was started needs no entry.
             raise FaultError("the failure was not started")
         self._restore(saved)
 
@@ -117,11 +122,15 @@ class Incidents:
     def _folder(self, incident_id: str) -> Path:
         return (self.private_saved if self.is_hidden(incident_id) else self.saved) / incident_id
 
-    def _open(self, incident_id: str) -> tuple[Entry, Fault | StepFault, Path]:
-        saved = self._folder(incident_id)
-        hidden = saved.parent == self.private_saved
-        folder = self.places.hidden if hidden else self.places.public
+    def _entry(self, incident_id: str) -> Entry:
+        folder = self.places.hidden if self.is_hidden(incident_id) else self.places.public
         entry = load_entry(folder / f"{incident_id}.json")
+        if entry.scenario in RETIRED:
+            raise Retired
+        return entry
+
+    def _open(self, incident_id: str) -> tuple[Entry, Fault | StepFault, Path]:
+        saved, entry = self._folder(incident_id), self._entry(incident_id)
         if entry.scenario not in self.faults:
             raise FaultError("there is no script for this incident yet, or it needs none")
         return entry, self.faults[entry.scenario], saved
@@ -182,7 +191,7 @@ def _refuse_telling(changes: Objects) -> None:
 def outcome(incidents: Incidents, action: str, incident_id: str) -> tuple[bool, str]:
     """Whether it worked, and the one line to print.
 
-    For a kept-aside incident that is the id and ok or failed. The reason goes to the
+    For a kept-aside incident that is the id and ok, failed or retired. The reason goes to the
     private folder, because it would say something about the entry.
     """
     try:
@@ -194,6 +203,8 @@ def outcome(incidents: Incidents, action: str, incident_id: str) -> tuple[bool, 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # One about a pattern of the entry shows part of it.
             actions[action](incident_id)
+    except Retired:
+        return False, f"{incident_id}: retired"
     except (Exception, KeyboardInterrupt) as error:
         if hidden:
             _keep_reason(incidents.places.private, f"{incident_id} {action}", error)

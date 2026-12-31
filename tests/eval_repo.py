@@ -10,10 +10,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from evals.incident_set import build_set, set_hash
+from tests.test_settings_contract import SOUND, entry
 
 FIXTURES = Path(__file__).parent / "fixtures"
 IDS = [f"INC-1{n:03d}" for n in range(1, 13)]
 HEALTHY = IDS[10:]
+SCENARIOS = dict(zip(IDS, [*range(1, 11), 21, 22], strict=True))  # None of them is retired.
 ORIGINS = ["planted"] * 4 + ["injected"] * 4 + ["planted", "real"] + ["normal"] * 2
 DIFFICULTIES = ["direct"] * 6 + ["indirect"] * 4 + [None] * 2
 WORDS = {
@@ -53,10 +55,16 @@ def build_repo(root: Path) -> Path:
             change(answers / "expected.json", lambda d, t=tables: d.update(affected_tables=t))
         about = {"question": f"What happened in {i}?", "origin": origin, "difficulty": difficulty}
         write(answers / "about.json", {"incident_id": i} | about)
-        write(root / "evals/incidents" / f"{i}.json", {})
+        write_entry(root, i, SCENARIOS[i], question=about["question"])
     hashes = {f"INC-2{n:03d}": "0" * 64 for n in range(12)}
     write(root / "evals/kept_aside.json", {"hashes": hashes, "corrections": []})
     return root
+
+
+def write_entry(root: Path, i: str, scenario: int, **changed) -> None:
+    """Made up, so that no test depends on what a committed entry is."""
+    data = entry(scenario, SOUND.get(scenario, {})).model_dump(mode="json")
+    write(root / "evals/incidents" / f"{i}.json", data | {"incident_id": i} | changed)
 
 
 def form(cause, thing, tables, *cited, confidence="high", refused=None) -> dict:
@@ -66,7 +74,6 @@ def form(cause, thing, tables, *cited, confidence="high", refused=None) -> dict:
         "object": {"kind": kind, "name": name} if thing else None,
         "claims": [{"text": "words of the model", "evidence_ids": list(cited)}] if cited else [],
         "affected_tables": tables,
-        "runbook_section": None,
         "confidence": confidence,
     }
     problem = "words about the form" if refused else None
