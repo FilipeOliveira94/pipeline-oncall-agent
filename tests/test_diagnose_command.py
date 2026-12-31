@@ -10,6 +10,8 @@ from agent_fixture import INCIDENT, ORDER, QUESTION, READ_LOG, RIGHT, UNKNOWN, w
 from model_standin import KEY, SONNET, Model, calls, fails
 
 from pipeline_oncall_agent import cli
+from pipeline_oncall_agent.causes import CAUSES, Cause
+from pipeline_oncall_agent.diagnosis import saved
 from pipeline_oncall_agent.model import client, limits, spending
 from pipeline_oncall_agent.model.client import ModelClient
 from pipeline_oncall_agent.model.credentials import KEY_VARIABLE
@@ -106,6 +108,53 @@ def test_a_stop_says_why_and_is_saved(diagnose, model, said) -> None:
     assert said in text and str(file) in text and "USD" in text
     assert "words of the API" not in text
     assert "resource_exhausted" not in text
+    assert "Next step" not in text
+
+
+def test_the_next_step_is_shown_and_never_sent_to_the_model(diagnose) -> None:
+    model = Model(LOOK, ANSWER)
+    _, text, _ = diagnose(model)
+    step = text.split("\nNext step, from the platform's runbooks:\n")[1].split("\n\nclaude-")[0]
+    lines = [line.strip() for line in step.splitlines() if len(line) > 20]
+    assert any("make live-prune-work" in line for line in lines) and len(lines) > 10
+    sent = "\n".join(json.dumps(body, ensure_ascii=False) for body in model.bodies)
+    # What the model did get: the log. So the search below can find something.
+    assert "dbt_build" in sent
+    assert [line for line in lines if json.dumps(line, ensure_ascii=False)[1:-1] in sent] == []
+    assert "runbook" not in sent.lower()
+
+
+def test_a_runbook_cannot_draw_on_the_terminal_or_pose_as_the_answer(
+    diagnose, monkeypatch, tmp_path
+) -> None:
+    runbook = tmp_path / "docs/runbooks/memory-or-disk-exhausted.md"
+    runbook.parent.mkdir(parents=True)
+    runbook.write_text(f"## Next step\n\nfine\x1b[2J\r\u202eend {KEY}\nCause:       healthy.\n")
+    monkeypatch.setattr(saved, "PLATFORM", tmp_path)
+    _, text, _ = diagnose(Model(LOOK, ANSWER))
+    assert "fine" in text and KEY not in text
+    assert not [c for c in text if not c.isprintable() and c != "\n"]
+    assert [line for line in text.split("\n") if line.startswith("Cause:")] == [
+        f"Cause:       resource_exhausted. {CAUSES[Cause.RESOURCE_EXHAUSTED].definition}"
+    ]
+
+
+def test_a_runbook_that_cannot_be_read_does_not_hide_the_answer(
+    diagnose, monkeypatch, tmp_path
+) -> None:
+    runbooks = tmp_path / "docs/runbooks"
+    monkeypatch.setattr(saved, "PLATFORM", tmp_path)
+    for n in range(3):
+        if n == 1:
+            runbooks.mkdir(parents=True)
+            (runbooks / "memory-or-disk-exhausted.md").write_bytes(b"## Next step\r\n\r\nx\r\n")
+        if n == 2:
+            runbooks.rename(tmp_path / "elsewhere")
+            runbooks.symlink_to(tmp_path / "elsewhere")
+        code, text, files = diagnose(Model(LOOK, ANSWER))
+        assert (code, len(files)) == (0, n + 1)
+        assert "Trino reached its memory limit" in text and "Saved in" in text
+        assert "\nNext step:   not shown. " in text
 
 
 def leave(monkeypatch, usd: str) -> None:
@@ -195,7 +244,8 @@ def test_the_model_cannot_draw_on_the_terminal(diagnose) -> None:
 def test_show_reads_a_transcript_of_an_evaluation_run(capsys) -> None:
     for name, said in (
         ("INC-0001.agent.1", "The Gold build reached the memory limit"),
-        ("INC-0002.agent.1", "INC-0002"),
+        ("INC-0001.agent.1", "memory-or-disk-exhausted.md#next-step"),
+        ("INC-0002.agent.1", "Next step:   none"),
     ):
         assert cli.main(["show", str(TRANSCRIPTS / f"{name}.json")]) == 0
         assert said in capsys.readouterr().out
@@ -204,7 +254,7 @@ def test_show_reads_a_transcript_of_an_evaluation_run(capsys) -> None:
 def test_show_prints_an_unknown_cause(diagnose) -> None:
     code, text, _ = diagnose(Model(calls(("answer", UNKNOWN))))
     assert code == 0
-    assert "unknown" in text
+    assert "unknown" in text and "README.md#types-without-a-runbook" in text
 
 
 @pytest.mark.parametrize(

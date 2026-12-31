@@ -52,8 +52,6 @@ _ONLY_THE_FORM = f"Only the form is read. Go on with the tools, or call `{ANSWER
 
 def _tools() -> tuple[dict[str, Any], ...]:
     form = definition(ANSWER, "The answer form. It ends the diagnosis.", Answer)
-    # Until a tool reads runbooks (POA-16).
-    form["input_schema"]["properties"]["runbook_section"] = {"type": "null"}
     evidence = [definition(n, t.description, t.arguments) for n, t in EVIDENCE_TOOLS.items()]
     return (*evidence, form)
 
@@ -153,9 +151,7 @@ def _check(given: JsonValue, shown: dict[str, str]) -> Form:
         answer = parse(Answer, json.dumps(given), ANSWER)
     except FormatError as error:
         return Form(kind="form", input=given, refused="form", problem=str(error))
-    if answer.runbook_section is not None:
-        refused, problem = "form", "runbook_section: must be null, because no runbook was read"
-    elif unknown := [
+    if unknown := [
         f"claims.{n}.evidence_ids.{m}"
         for n, claim in enumerate(answer.claims)
         for m, id_ in enumerate(claim.evidence_ids)

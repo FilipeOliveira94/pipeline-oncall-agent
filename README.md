@@ -16,7 +16,7 @@ uv run pipeline-oncall diagnose INC-0001 "Why did the Gold build fail?" --repo /
 uv run pipeline-oncall show diagnoses/<name>.json
 ```
 
-`diagnose` reads `incidents/<id>/evidence/`, asks a model, and prints the cause, the evidence with links, the affected tables and the confidence. It needs an API key (below), saves the diagnosis in `diagnoses/` and says what it cost. `--model`, `--effort` and `--repo <folder with incidents/>` change the defaults.
+`diagnose` reads `incidents/<id>/evidence/`, asks a model, and prints the cause, the evidence with links, the affected tables, the confidence and the next step from the platform's runbook, which it never runs. It needs an API key (below), saves the diagnosis in `diagnoses/` and says what it cost. `--model`, `--effort` and `--repo <folder with incidents/>` change the defaults.
 
 `show` prints a saved diagnosis, or a transcript of an evaluation run, without a key.
 

@@ -74,7 +74,6 @@ def form(cause, thing, tables, *cited, confidence="high", refused=None) -> dict:
         "object": {"kind": kind, "name": name} if thing else None,
         "claims": [{"text": "words of the model", "evidence_ids": list(cited)}] if cited else [],
         "affected_tables": tables,
-        "runbook_section": None,
         "confidence": confidence,
     }
     problem = "words about the form" if refused else None

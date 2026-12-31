@@ -40,7 +40,6 @@ UNKNOWN = {
     "object": None,
     "affected_tables": [],
     "claims": [],
-    "runbook_section": None,
     "confidence": "low",
 }
 
