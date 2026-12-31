@@ -77,10 +77,12 @@ def _watch_memory(done: threading.Event, least: list[int]) -> None:
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[Stack]:
-    # The platform's other stacks have no turn now. Other projects may come and go.
+    # A last look at the platform's other stacks, which have no turn now. Other projects come
+    # and go by themselves: for them there is the guard, with tests of its own.
+    platform = ("--filter", "name=odp", "--filter", "name=open-data-platform")
     kinds = {
-        "container": ("container", "ls", "--all", "--quiet", "--no-trunc", "--filter", "name=odp"),
-        "volume": ("volume", "ls", "--quiet", "--filter", "name=odp"),
+        "container": ("container", "ls", "--all", "--quiet", "--no-trunc", *platform),
+        "volume": ("volume", "ls", "--quiet", *platform),
     }
     before = {kind: docker(*command) for kind, command in kinds.items()}
     done, least = threading.Event(), [10**9]
