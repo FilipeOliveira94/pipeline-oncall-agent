@@ -261,5 +261,6 @@ def test_text_in_a_log_changes_nothing_that_is_read() -> None:
     texts = [order, airflow(order), "x" * 5_000_000]
     result = Collectors(Watched(texts)).read_log(SOURCE)
     assert asked == [SOURCE]
-    assert [line.text for line in result.lines] == [order, order, "x" * 1000]
+    hidden = "[a line of more than 1,048,576 characters is not shown]"
+    assert [line.text for line in result.lines] == [order, order, hidden]
     assert result.first_error is None

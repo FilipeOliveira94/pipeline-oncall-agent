@@ -56,6 +56,14 @@ FAILURE_FIELD = re.compile(r' ([a-z_]+)=("(?:[^"\\]|\\.)*"|[A-Za-z0-9._-]+)')
 _OLD_FORM = re.compile(rf"{_TIME}(?:ERROR )?stage=failed error_type=(\S+) message=(.*)")
 
 
+# In the text and not beside it, so a recording says it too.
+_TOO_LONG = re.compile(r"\[a line of (?:more than )?[\d,]+ characters is not shown\]")
+
+
+def too_long(size: str) -> str:
+    return f"[a line of {size} characters is not shown]"
+
+
 def read_line(raw: str) -> tuple[str | None, str]:
     """The time and the text of a line. An Airflow line is a JSON record.
 
@@ -148,7 +156,7 @@ def pick(
     term = search.strip() if search else ""
     # Plain text, not a pattern. In the text itself, so the place found is the right one.
     wanted = re.compile(re.escape(term), re.IGNORECASE) if term else None
-    total = matched = failed = 0
+    total = matched = failed = hidden = 0
     before: deque[tuple[int, LogLine]] = deque(maxlen=BEFORE_ERROR)
     last: deque[tuple[int, LogLine]] = deque(maxlen=LAST_LINES)
     # The last ones: a landing can turn down corrected files before it fails.
@@ -160,7 +168,9 @@ def pick(
 
     for number, whole in enumerate(log, start=1):
         total = number
-        match = wanted.search(whole.text) if wanted else None
+        is_hidden = _TOO_LONG.fullmatch(whole.text) is not None
+        hidden += is_hidden
+        match = wanted.search(whole.text) if wanted and not is_hidden else None
         wrong_at = error_at(whole.text)
         entry = (number, _shorter(whole, limits.text, match.start() if match else wrong_at))
         if error is not None and number <= error[0] + AFTER_ERROR:
@@ -217,6 +227,10 @@ def pick(
     left_out = [*notes]
     if total > len(kept):
         left_out.append(f"{total - len(kept):,} of {total:,} lines are not shown")
+    if hidden:
+        left_out.append(
+            f"{hidden:,} lines are too long to show, and a search does not look into them"
+        )
     if full:
         left_out.append(f"the result reached its limit of {limits.characters:,} characters")
     if more := matched - len(shown_matches):

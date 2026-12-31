@@ -250,9 +250,11 @@ _NAME_BEFORE = re.compile(
 _MESSAGE_BEFORE = re.compile(
     r"\b(?:message|msg|error|detail)(?:=|\\{0,3}\": ?)\Z|\bevent\\{0,3}\": ?\Z", _I
 )
-_NAME = re.compile(r"[A-Za-z_][\w$]*(?:[.-][\w$-]+)*")
+# In this and the next one, only a dot starts another part. If a sign that a part can hold did
+# too, there would be many ways to read `a____`, and trying them all could take years.
+_NAME = re.compile(r"[A-Za-z_][\w$]*(?:[.-][\w$-]+(?:\.[\w$-]+)*)?")
 _SAFE = re.compile(
-    r"[a-z][a-z0-9]*(?:[_.][a-z0-9_]+)+"  # silver.bioguardia_ops__staff
+    r"[a-z][a-z0-9]*[_.][a-z0-9_]+(?:\.[a-z0-9_]+)*"  # silver.bioguardia_ops__staff
     r"|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"  # an environment variable or an error code
     r"|(?i:string|int|integer|bigint|double|float|boolean|date|timestamp|varchar|decimal)"
     r"(?:\(\d+(?:, ?\d+)?\))?"

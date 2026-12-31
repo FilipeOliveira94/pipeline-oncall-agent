@@ -2,16 +2,18 @@
 
 import datetime as dt
 import json
+import random
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from test_redact import VALUES
+from test_redact import CPF, VALUES
 
-from pipeline_oncall_agent.collectors.base import MAX_LINE, Collectors, Found, RawLine
+from pipeline_oncall_agent.collectors.base import MAX_TEXT, Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result, Row
 from pipeline_oncall_agent.collectors.recorded import Recorded
+from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.tables import TABLES
 from pipeline_oncall_agent.conversation import Conversation
 from pipeline_oncall_agent.evidence import ServiceSource, TaskSource
@@ -337,12 +339,54 @@ def test_a_cut_does_not_hide_a_value_from_the_cleaning() -> None:
     def clean(text: str) -> str:
         return text.replace(SECRET, "[removed]")
 
-    for start in (995, MAX_LINE - 5):  # Across each of the two cuts.
+    for start in (995, MAX_TEXT - 5):  # Across the cut and the limit.
         stub = Stub(text="a" * start + SECRET + "b" * 50)
         stub.lines = lambda _, text=stub.text: Found([RawLine("l:1", "link", text)])
         collectors = Collectors(stub, clean=clean)
         for way in WAYS_OUT.values():
             assert "CANARY" not in repr(way(collectors))
+
+
+def log_of(*texts: str, clean: Callable[[str], str] = redact) -> list[tuple[str | None, str]]:
+    stub = Stub()
+    stub.lines = lambda _: Found([RawLine(f"l:{n}", "x", t) for n, t in enumerate(texts)])
+    return [(line.time, line.text) for line in Collectors(stub, clean=clean).log_lines(DBT)]
+
+
+def test_a_line_reaches_the_cleaning_as_a_whole_or_not_at_all() -> None:
+    seen: list[str] = []
+
+    def clean(text: str) -> str:
+        seen.append(text)
+        return redact(text)
+
+    most, over = "x" * MAX_TEXT, "y" * (MAX_TEXT + 1)
+    lines = log_of(most, over, "KeyError: 'Maria Souza' in x", clean=clean)
+    assert [text for _, text in lines] == [
+        most, "[a line of 100,001 characters is not shown]", "KeyError: [removed:value] in x",
+    ]  # fmt: skip
+    assert most in seen and not any("yy" in text for text in seen)
+
+
+def test_a_time_that_is_too_long_is_no_time() -> None:
+    lines = [json.dumps({"event": "ok", "timestamp": "2" * size}) for size in (40, 41)]
+    assert log_of(*lines) == [("2" * 40, "ok"), (None, "ok")]
+
+
+def test_a_second_cleaning_of_a_line_changes_nothing() -> None:
+    inner = '{"event": "ok", "n": 3}'
+    halves = r"\u00" * 6 + r"\u0033" + "333341"  # Each reading opens one more, seven in all.
+    fixed = (r"a \u00\u00341 b", inner, json.dumps({"event": inner}), halves)
+    assert [text for _, text in log_of(*fixed)] == ["a A b", *["ok | n=3"] * 2, "[removed:value]"]
+    pieces = [
+        "\\", "\\u00", "\\u0041", "41", "u0034", "\\u00e3", "\\ud83d", "\\ude00", '{"event": "',
+        inner, '"}', '", "x": "', "'", "Maria ", "\x1b", "[0m", "\x07", " ", '\\"', "cpf ", CPF,
+    ]  # fmt: skip
+    draw = random.Random(53)  # noqa: S311
+    texts = ["".join(draw.choices(pieces, k=draw.randint(1, 8))) for _ in range(5_000)]
+    texts += [json.dumps({"event": text}) for text in texts]
+    once = [text for _, text in log_of(*texts)]
+    assert [text for _, text in log_of(*once)] == once
 
 
 def test_records_stop_at_the_limits_and_say_so() -> None:
