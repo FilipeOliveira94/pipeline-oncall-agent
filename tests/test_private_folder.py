@@ -150,6 +150,8 @@ def _child(*words: str, home: Path | str | None = None, folder: Path | None = No
         lambda f: _child(str(f / "a"), home="/x"),
         lambda f: _child(home="/x", folder=f),
         lambda f: _child(),
+        lambda f: os.system(f"ls {f}"),  # noqa: S605
+        lambda f: os.posix_spawn("/bin/ls", ["ls", str(f)], {"HOME": "/x"}),  # noqa: S606
         lambda f: _child(home=min(private_guard.HOMES)),
     ],
 )
@@ -175,6 +177,9 @@ def test_with_the_real_home_only_our_commands_are_refused() -> None:
             with pytest.raises(pytest.fail.Exception):
                 _child(command, home=home)
     _child("evals.split", home="/x")
+    with pytest.raises(KeyboardInterrupt), private_guard.home_for(real=True):
+        raise KeyboardInterrupt
+    _child(home=home)  # Now the fixture of an interrupted live test removes its stack.
 
 
 # --- The folder is missing -----------------------------------------------------------

@@ -1,7 +1,8 @@
 """Keeps every test out of the real private folder. `conftest.py` imports it, which turns it on.
 
 Python calls the hook before it opens, lists or changes a path, so what is refused was not read.
-Not seen: a question such as `exists()`, and what a child process does once it runs.
+Not seen: a question such as `exists()`, a link that was there before or a path from an open
+folder (`dir_fd`), and what a child process does once it runs.
 """
 
 import os
@@ -18,7 +19,8 @@ NO_HOME = "/nonexistent"
 HOMES = {pwd.getpwuid(os.getuid()).pw_dir, os.environ.get("HOME", NO_HOME)} - {NO_HOME}
 protected = {f"{home}/.local/share/pipeline-oncall-agent/heldout" for home in HOMES}
 refused: list[str] = []  # Read by a fixture: the code under test may catch the error.
-_COMMANDS = re.compile(r"evals[./](split|produce)|/heldout")
+_COMMANDS = re.compile(r"evals[./](split|produce)|from evals|/heldout")
+_CHILD = {"subprocess.Popen", "os.posix_spawn", "os.exec", "os.system"}
 _TAKES_THE_WHOLE_TREE = {"shutil.rmtree", "shutil.move", "os.rename"}
 _real_home_allowed = False
 
@@ -34,8 +36,8 @@ def _inside(event: str, text: str) -> bool:
     return around or any(one in text or one in path for one in protected)
 
 
-def _is_wrong_child(program: Any, words: Any, folder: Any, env: Mapping[str, str] | None) -> bool:
-    texts = [*_texts(program), *_texts(words), *_texts(folder)]
+def _is_wrong_child(env: Mapping[str, str] | None, values: tuple[Any, ...]) -> bool:
+    texts = [text for value in values for text in _texts(value)]
     home = (os.environ if env is None else env).get("HOME")
     made_up = home is not None and os.path.abspath(home) not in HOMES
     ours = any(_COMMANDS.search(text) for text in texts)
@@ -45,8 +47,8 @@ def _is_wrong_child(program: Any, words: Any, folder: Any, env: Mapping[str, str
 
 
 def _look(event: str, values: tuple[Any, ...]) -> None:
-    if event == "subprocess.Popen":
-        wrong = _is_wrong_child(*values)
+    if event in _CHILD:  # All but `os.system` give the environment last.
+        wrong = _is_wrong_child(None if event == "os.system" else values[-1], values)
     elif event == "open" or event.startswith(("os.", "shutil.", "glob.")):
         wrong = any(_inside(event, text) for text in _texts(values))
     else:
@@ -69,11 +71,9 @@ def home_for(real: bool) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         if not real:
             patch.setenv("HOME", NO_HOME)
+        # Until the next test: pytest removes a stack after this when a test is interrupted.
         _real_home_allowed = real
-        try:
-            yield
-        finally:
-            _real_home_allowed = False
+        yield
 
 
 @contextmanager
