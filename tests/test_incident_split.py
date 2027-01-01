@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from evals.catalogue import FAILURE_KINDS, HEALTHY, RETIRED, Entry, hard, is_a_half, load_entry
-from evals.split import KeptAside, Places, main, split
+from evals.split import KEPT_ASIDE, PUBLIC, KeptAside, Places, main, split
 from pipeline_oncall_agent.schema import parse
 
 # In every field that can hold it: no output or error may repeat it.
@@ -356,9 +356,9 @@ def test_fact_refuses_a_search_that_cannot_work(search: dict[str, Any]) -> None:
         Entry.model_validate_json(json.dumps(data))
 
 
-def test_committed_files() -> None:
+def test_committed_files(tmp_path: Path) -> None:
     """In CI, without the private folder."""
-    places = Places()
+    places = Places(PUBLIC, KEPT_ASIDE, tmp_path / "private")
     development = entries(places.public)
     assert Counter(entry.kind for entry in development) == {
         **dict.fromkeys(FAILURE_KINDS, 1),

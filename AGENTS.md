@@ -36,7 +36,7 @@ The published accuracy comes from 11 incidents that nobody tuned the agent on. U
 - The recorder script reads it by itself and prints only the id and whether each check passed, or that it is retired.
 - Never write in code, a prompt, a test, an issue or a PR what a kept-aside incident is, even when you can guess it. The one exception: a script may print `<id>: retired`, and that line may be repeated in an issue or a PR. Scenarios 11 and 12 are never run.
 - The thread that records or writes incidents never tunes the agent.
-- A class or function that knows the private folder takes it as a required argument, never as a default, so that a test or a caller that forgets it cannot read the folder. `Places` in `evals/split.py` still has a default (POA-62): do not copy it.
+- A class or function that knows the private folder takes it as a required argument, never as a default, so that a test or a caller that forgets it cannot read the folder.
 
 ## Spending
 

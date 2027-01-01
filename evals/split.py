@@ -2,7 +2,7 @@
 
 ``python -m evals.split draw|check|amend|rewrite``. Nothing here prints what an incident
 is: only ids, "ok" and reasons that must give nothing away. The kept-aside
-entries, both random seeds and the salt are in ``PRIVATE``, which no agent reads.
+entries, both random seeds and the salt are in the private folder, which no agent reads.
 """
 
 import argparse
@@ -27,6 +27,9 @@ from evals.catalogue import HEALTHY, Entry, hard, is_a_half, load_entry
 from evals.rules import Rules, follows_and_is_the_same, rewritten
 from pipeline_oncall_agent.schema import IncidentId, Strict, Text, parse, read_text
 
+PUBLIC = Path("evals/incidents")
+KEPT_ASIDE = Path("evals/kept_aside.json")
+MISSING = "the private folder is missing"
 HARD_ASIDE = 4
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Hashes = Annotated[dict[IncidentId, Sha256], Field(min_length=12, max_length=12)]
@@ -56,9 +59,11 @@ class Secret(Strict):
 
 @dataclass(frozen=True, slots=True)
 class Places:
-    public: Path = Path("evals/incidents")
-    kept_aside: Path = Path("evals/kept_aside.json")
-    private: Path = Path.home() / ".local/share/pipeline-oncall-agent/heldout"
+    """No default: a test or a caller that forgot one would read the private folder."""
+
+    public: Path
+    kept_aside: Path
+    private: Path
 
     @property
     def hidden(self) -> Path:
@@ -67,6 +72,12 @@ class Places:
     @property
     def secret(self) -> Path:
         return self.private / "secret.json"
+
+
+def real_places() -> Places:
+    """Only for the ``__main__`` block of a command. A test looks for any other use."""
+    private = Path.home() / ".local/share/pipeline-oncall-agent/heldout"
+    return Places(PUBLIC, KEPT_ASIDE, private)
 
 
 def split(
@@ -301,7 +312,7 @@ def _write(path: Path, content: Strict) -> None:
     path.write_text(content.model_dump_json(indent=2) + "\n")
 
 
-def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int:
+def main(argv: Sequence[str] | None, places: Places) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.split", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     drawing = commands.add_parser("draw", help="once: split the prepared scenarios")
@@ -322,11 +333,13 @@ def main(argv: Sequence[str] | None = None, places: Places | None = None) -> int
     args = parser.parse_args(argv)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # One about a pattern would tell of an entry.
-        return _run(args, places or Places())
+        return _run(args, places)
 
 
 def _run(args: argparse.Namespace, places: Places) -> int:
     try:
+        if args.command != "draw" and not places.private.is_dir():
+            raise SplitError(MISSING)
         if args.command == "draw":
             draw(places, args.prepared, args.keep)
             print("drawn: 12 development and 12 kept-aside incidents")
@@ -358,4 +371,4 @@ def _run(args: argparse.Namespace, places: Places) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(None, real_places()))

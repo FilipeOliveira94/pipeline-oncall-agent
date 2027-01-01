@@ -13,7 +13,7 @@ from evals.produce.incident import Incidents, outcome
 from evals.produce.lab import Lab
 from evals.produce.stack import LandingObjects, Stack, StackError
 from evals.settings import follows, settings_of
-from evals.split import KeptAside, Places
+from evals.split import MISSING, KeptAside, Places, real_places
 from pipeline_oncall_agent.schema import parse, read_text
 
 
@@ -31,6 +31,9 @@ def ready(places: Places) -> bool:
         except ValueError as error:  # A FormatError, or a file with the wrong name.
             all_ok = False
             print(f"failed: {error}")
+    if not places.private.is_dir():
+        print(f"failed: {MISSING}")
+        return False
     hidden_ok = _hidden_follow(places)
     print(f"the kept-aside half follows the settings contract: {'yes' if hidden_ok else 'no'}")
     return all_ok and hidden_ok
@@ -51,8 +54,8 @@ def _hidden_follow(places: Places) -> bool:
 
 
 def main(
-    argv: Sequence[str] | None = None,
-    places: Places | None = None,
+    argv: Sequence[str] | None,
+    places: Places,
     stack: Stack | None = None,
     incidents: Incidents | None = None,
 ) -> int:
@@ -69,7 +72,6 @@ def main(
     ):
         commands.add_parser(action, help=what).add_argument("incident")
     args = parser.parse_args(argv)
-    places = places or Places()
     if args.command == "ready":
         return 0 if ready(places) else 1
     stack = stack or Stack()
@@ -93,4 +95,4 @@ def main(
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(None, real_places()))

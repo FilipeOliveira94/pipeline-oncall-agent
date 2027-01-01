@@ -10,7 +10,7 @@ import pytest
 from evals.catalogue import FAILURE_KINDS, HEALTHY, Entry, load_entry
 from evals.produce.__main__ import main
 from evals.settings import CONTRACT, follows, settings_of
-from evals.split import Places
+from evals.split import MISSING, PUBLIC, Places
 from pipeline_oncall_agent.schema import FormatError
 
 MARKER = "leakword"  # In the settings of a hidden entry: no output may repeat it.
@@ -208,6 +208,9 @@ def test_ready_says_the_same_no_whatever_is_wrong_in_the_kept_aside_half(
         path.unlink()
     places.hidden.rmdir()
     assert ready(places, capfd)[:2] == (1, half)
+    places.private.rmdir()
+    code, last, public = ready(places, capfd)
+    assert (code, last, len(public)) == (1, f"failed: {MISSING}", 12)
 
 
 def test_ready_names_what_is_wrong_in_a_public_entry(
@@ -225,6 +228,6 @@ def test_ready_names_what_is_wrong_in_a_public_entry(
 
 
 def test_the_public_entries_follow_the_contract() -> None:
-    entries = [load_entry(path) for path in sorted(Places().public.iterdir())]
+    entries = [load_entry(path) for path in sorted(PUBLIC.iterdir())]
     assert entries
     assert [one.incident_id for one in entries if not follows(one)] == []

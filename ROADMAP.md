@@ -51,6 +51,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-60](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/60) | A verify skill and the rules from open lessons | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-62](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/62) | The private folder is a required argument of Places | evals | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-63](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/63) | The throwaway stack refuses another project's volumes | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
+| [POA-65](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/65) | The throwaway stack and its saved changes are required arguments | evals | maintenance | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
 
