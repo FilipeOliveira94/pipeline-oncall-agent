@@ -110,7 +110,7 @@ def test_a_tool_takes_no_path() -> None:
 
 
 def test_the_agent_cannot_read_live_logs_or_databases() -> None:
-    """Until POA-48 is closed or decided by Filipe. POA-17 changes this test."""
+    """Until POA-59 is closed or decided by Filipe. POA-17 changes this test."""
     code = "import sys, pipeline_oncall_agent.cli, evals.run; print(*sys.modules)"
     loaded = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], cwd=SRC.parent, capture_output=True, text=True, check=True

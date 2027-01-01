@@ -67,7 +67,7 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15) have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
-- **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-48 and POA-59 closed or decided first.
+- **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-59 closed or decided first. POA-48 is decided ("Forms that stay").
 
 With the plan of POA-16, approved by Filipe on 2026-12-28:
 
@@ -95,7 +95,6 @@ In each case the model, the trace and the recording get the value as it was, wit
 | A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
 | An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
 | The rest of a value after a line break, with or without quotes: in a plain-text log, and in a task's output where each line is an Airflow record of its own (corrected on 2026-12-31; [POA-59](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/59) decides it before POA-17) | `KeyError: 'Maria`, then `<name>' in x` on the next line |
-| A value after a quote that is followed by a space and never closed (accepted on 2026-12-28, on the same condition) | `got ' <name> and more` |
 
 The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
 
@@ -118,7 +117,7 @@ The review of the finished code found these as well. They are not in the list th
 
 Filipe approved lines 01 to 74 on 2026-12-27. Line 75 came later, from a real run. Each numbered line is a form in which a secret can stand in a log, with the secret as `X`. The rules in `collectors/redact.py` take it out of every one of them, and `tests/test_redact.py` reads this list and tests each line. Keep the numbers and the layout.
 
-- **A form that is not here** is not an accepted limit. It goes to [POA-48](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/48), which has to be closed or decided by Filipe before the agent first reads live logs.
+- **A form that is neither here nor in "Forms that stay"** is not an accepted limit. It gets an issue of its own, and one found before the agent first reads live logs (POA-17) has to be decided before that.
 - **Accepted limit:** without quotes, nothing shows where a value ends. A password such as `ab x=1` leaves ` x=1`.
 - `business_key`, `PASS=318`, `session.timeout.ms` and the like are no secrets and stay. The last part of a name decides.
 
@@ -243,6 +242,57 @@ The letter says where the form comes from. **S:** the tool's source or manual, r
 ```text
 75 S2 s3.aws-access-key                                                ----              X
 ```
+
+**Added with POA-48,** approved by Filipe on 2027-01-01. Here the secret is `<X>`, because a letter can stand directly before it.
+
+```text
+76 G  sessionid=<X>
+77 G  JSESSIONID=<X>
+78 G  pass=<X>
+79 G  password2=<X>
+80 G  password_hash=<X>
+81 G  secrets=<X>
+82 G  creds=<X>
+83 P  KAGGLE_KEY=<X>
+84 G  password%3D<X>
+85 G  password\u003d<X>
+86 G  password<301 blanks><X>
+```
+
+In these, the value is known by its shape, so `<V>` is not any secret:
+
+```text
+87 P  the login of odp is <V>
+88 G  got ghp_<V> here
+89 G  got glpat-<V> here
+90 G  got xoxb-<V> here
+91 P  got KGAT_<V> here
+92 G  got ' <V> and more
+```
+
+- **Line 87** is a generated secret: 40 or more letters, digits, `-` and `_`, with both cases and a digit. It goes wherever it stands. The platform makes its Trino passwords so. About 1 in 1,000 of them has too few of one kind, and stays.
+- **Line 92** is for any value, with `'` or `"`, and holds for real data too. With a backtick the value stays.
+- `pass=1234` stays, because a count looks the same.
+
+### Forms that stay
+
+Filipe accepted these limits on 2027-01-01 (POA-48). For most of them a rule would touch ordinary text, and no tool of the platform is known to print a secret so where the agent reads: in the Airflow task logs and the log of `telemetry-bronze`. "Good lines" are those a broad rule could touch, of 194,524 message texts of the tools and lines of the platform's docs and code. What stays is a secret without the shape of lines 87 to 91.
+
+| Stays | Why there is no rule | Good lines |
+| --- | --- | --- |
+| `password X`, `with password X`, `password is X`, `password is: X`, `password was X`, `password (X)`, `password for admin is X`, `api key is X`, `token X`, `credentials odp/X` | No tool is known to print it | 977 |
+| `mysql -pX`, `docker login -p X`, `curl -u odp:X`, `keytool -storepass X`, `login odp:X`, `redis-cli -a X`, `mc admin user add m odp X` | The platform runs none of them | 203 |
+| `WITH PASSWORD X`, `IDENTIFIED BY X` | PostgreSQL refuses a password without quotes, and the platform quotes it | 9 |
+| `x.secret.key X`, `secretKey X`, `session_token X`, `aws_secret_access_key X`, `a_pw X` | Spark hides the value itself, and `secret.key could not be read` looks the same | 241 |
+| `auth: X`, `session=X` | `ssl.client.auth=required` and Spark's `session=…` are ordinary | 32 |
+| `Basic X`, `bearer X` without `Authorization` | The tools print the name of the header, and that form is on the list | 44 |
+| A URL password such as `a',b'c`, `a'}b` or `35/a?b=c` | Tools that build a URL encode these signs, and `trino:8080/v1?u=a@b` looks like the last one | 0 |
+
+**For real data they hold on one condition: every secret of the platform has a shape that a rule knows.**
+
+- The platform's own passwords and keys are generated ones, as in line 87. Trino's are. The defaults of PostgreSQL, MinIO, Airflow and the two source logins are short, which is accepted only while all the data is synthetic.
+- Airflow's login tokens (`eyJ…`) and Kaggle's keys (lines 83 and 91) have such a shape already.
+- A secret that a supplier sets and that is shorter does not meet it. Filipe decides again before that source is connected.
 
 ## Reports
 

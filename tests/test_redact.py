@@ -3,6 +3,7 @@
 import json
 import random
 import re
+import string
 import time
 from itertools import product
 from pathlib import Path
@@ -137,13 +138,60 @@ SECRETS = [
     "hunter hunter", "padhunter==", "P@hunter", "7/hunter", "a@b/hunter", "x;y=hunter",
     "12/a@hunter", "12/a?b/hunter",
 ]  # fmt: skip
+ANY_SECRET = [line.replace("<301 blanks>", " " * 301) for _, line in LISTED if "<X>" in line]
+# As the platform makes a password: 43 letters, digits, "-" and "_".
+GENERATED = "".join(random.Random(10).choices(string.ascii_letters + string.digits + "-_", k=43))  # noqa: S311
+SHAPES = {
+    "87": GENERATED, "88": "aB3" * 12, "89": "aB3-x_" * 4, "90": "123456789012-abcDEF",
+    "91": "0a1b" * 8, "92": "Maria da Silva",
+}  # fmt: skip
+
+
+def wrapped(text: str) -> tuple[str, str, str]:
+    """As a line of its own, in a failure line and in a JSON log."""
+    failure = f"event=step_failed error_type=x message={json.dumps(text)}"
+    return text, failure, json.dumps({"event": text, "level": "info"})
 
 
 def test_the_list_of_secret_forms_is_whole() -> None:
-    assert [number for number, _ in LISTED] == [f"{n:02}" for n in range(1, 76)]
+    assert [number for number, _ in LISTED] == [f"{n:02}" for n in range(1, 93)]
+    assert len(ANY_SECRET) == 11 and [n for n, line in LISTED if "<V>" in line] == list(SHAPES)
 
 
-@pytest.mark.parametrize("line", [line for _, line in LISTED])
+@pytest.mark.parametrize("line", ANY_SECRET)
+def test_a_secret_directly_after_its_name_is_taken_out(line: str) -> None:
+    for secret in (*SECRETS, "it'hunter", '"it"hunter', "x&y=hunter"):
+        for text in wrapped(line.replace("<X>", secret)):
+            clean = redact(text)
+            assert "[removed:" in clean and "hunter" not in clean and clean != "[removed:value]"
+            assert redact(clean) == clean
+
+
+@pytest.mark.parametrize("number", SHAPES)
+def test_a_value_of_a_listed_shape_is_taken_out(number: str) -> None:
+    value, line = SHAPES[number], dict(LISTED)[number]
+    for form in (line, line.replace("'", '"'), line.replace("' ", "'  ")):
+        for text in wrapped(form.replace("<V>", value)):
+            clean = redact(text)
+            assert "[removed:" in clean and redact(clean) == clean
+            assert not [part for part in value.split() if part in clean]
+
+
+@pytest.mark.parametrize(
+    "form",
+    """\
+password X|password is X|password is: X|password (X)|password for admin is X|api key is X|token X
+credentials odp/X|mysql -pX|docker login -p X|curl -u odp:X|keytool -storepass X|login odp:X
+redis-cli -a X|mc admin user add m odp X|WITH PASSWORD X|IDENTIFIED BY X|x.secret.key X|a_pw X
+auth: X|session=X|Basic X|bearer X|a://odp:a',b'X@host|a://odp:a'}X@host|a://odp:35/a?b=X@host
+it was X.""".replace("\n", "|").split("|"),
+)
+def test_a_generated_secret_is_taken_out_of_a_form_without_a_rule(form: str) -> None:
+    for text in wrapped(form.replace("X", GENERATED)):
+        assert GENERATED[4:] not in redact(text)
+
+
+@pytest.mark.parametrize("line", [line for _, line in LISTED[:75]])
 def test_a_secret_in_a_listed_form_is_taken_out(line: str) -> None:
     secrets = SECRETS + (['hunter, "hunter', "hunter x=hunter"] if "'X'" in line else [])
     # A quote in the value, unless the line has quotes of that kind around it.
@@ -224,7 +272,16 @@ secret.key could not be read, access key, secret key and api key are set
 Missing Bearer token, the Bearer token has expired, unsupported auth scheme Bearer, the bearer of x
 WWW-Authenticate: Bearer realm=trino, Bearer authentication failed
     auth=HTTPBasicAuth(user, password), auth=(user, name), auth=None, self.auth = auth
-at x.BasicAuthentication.apply(BasicAuthentication.java:12), new BasicAuthentication()"""  # noqa: E501
+at x.BasicAuthentication.apply(BasicAuthentication.java:12), new BasicAuthentication()
+Silver 20/20, PASS=287. Then PASS=318 WARN=0, (PASS=5), pass=3, fail=0; PASS=4; and [PASS=6] PASS=7
+Node 1 sent a fetch response (sessionId=1503872, epoch=12), (sessionId=INVALID, epoch=INITIAL)
+trino-auth: secrets in /run/odp-trino, trino-auth-init: secrets copied, password_hash and password2 are columns
+Created GetTablesOperation with session=org.apache.spark.sql.SparkSession@1a2b3c4d, session: closed
+auth: failed, ssl.client.auth=required, password SQLSTATE 28P01, encoded as %3D or \\u003d
+asset_triggered__2026-12-20T03_00_00_00_00 manual__2026-12-21T10_00_00_123456_00_00_and_more
+appId-KTABLE-FK-JOIN-SUBSCRIPTION-REGISTRATION-0000000003-changelog
+not_null_mart_bioguardia_patrol_coverage_zone_id_2 00000-0-3f2b8c1e-5d47-4c0a-9b1e-7a6d5c4b3a21-00001.parquet
+the tasks' log and the dags' state, xoxo, KGAT_ and ghp_ are prefixes"""  # noqa: E501
 
 
 @pytest.mark.parametrize("text", KEPT.splitlines())
@@ -272,6 +329,8 @@ PIECES = [
     "value ", "password=", "notes=", "cpf", "key (a)=(", ") already exists", "\n", r"\u00a0", "@",
     "é", "9", "-", *(line for _, line in LISTED),
     "Bearer ", "password", "auth=(", "  ", "->", ">", "<",
+    GENERATED, f"ghp_{SHAPES['88']}", "xoxb-", "' ", '" ', " ' a", "%3D", r"\u003d", "pass=",
+    "aB3_",
 ]  # fmt: skip
 
 
@@ -293,6 +352,8 @@ HOSTILE = [
     "cpf: optional ", "event=step_failed ", "password a=", "(a.token,", "token  ", "secret>",
     "a.b.c-", "--x-token ", "Bearer ", "Bearer auth", "auth=(", "BasicAuth('", "password for ",
     "cookie", "&a.b", "://a:12/", "a://b:'", "a://1:99/@", "password='a'", "&a=",
+    "aB3_", "aB3-_", "ghp_", "glpat-a", "xoxb-", "' ", " ' a", "=' ", "password%3D", "password2",
+    "pass=1", "pass=1.", "secrets=", f"password{' ' * 99_000}", f"a '{' ' * 99_000}", "JSESSIONID",
 ]  # fmt: skip
 
 
