@@ -69,7 +69,7 @@ The checks read every text that the recorder writes. An older `changes.json` is 
 
 A failed check names a place and a kind for a public id, `INC-3fa2: check 1 failed: logs/land_drop-1:45: a password of the stack`, never the value. For a kept-aside id it is `INC-3fa2: check 1 failed` and nothing else.
 
-`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question or a fact fails when the redaction changes it or when it has a telling word. A question also fails when its entry may have to move to the day of the recording and it has the date in another form than `2026-12-19`, which a script cannot replace. That can happen to a failure in the stream, which runs on the real clock, and to an open check that holds back another source. No agent runs it on the real folder unless Filipe or the coordinator asks.
+`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question or a fact fails when the redaction changes it or when it has a telling word. It also fails when its entry may have to move to the day of the recording and it has a date in words or in another usual form than `2026-12-19`, which a script cannot replace. That can happen to a failure in the stream, which runs on the real clock, and to an open check that holds back another source. No agent runs it on the real folder unless Filipe or the coordinator asks.
 
 ## The object at fault
 

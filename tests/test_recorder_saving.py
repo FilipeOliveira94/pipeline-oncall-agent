@@ -223,6 +223,9 @@ def test_a_question_that_cannot_be_asked_is_named_and_not_shown(
     ("number", "day", "code"),
     [
         *((19, day, 0) for day in ("2026-12-19", "may 2026", "in march", "12 hours")),
+        *((19, day, 0) for day in ("on the 3 tables", "the 2nd try", "offset 20261999123")),
+        *((19, day, 1) for day in ("2026.12.19", "2026/12/19", "20261219", "since the 19th")),
+        *((stream, "19 December", 1) for stream in (10, 13, 20)),
         # The day of a file never moves. The one of an open check can, with another source.
         (1, "19 December", 0),
         (17, "19 December", 0),
@@ -237,11 +240,11 @@ def test_which_dates_are_a_problem(
     code: int,
 ) -> None:
     other = {"other_source": "a_source", "other_mart": "a_schema.a_mart"} if number == 18 else {}
-    one = entry(number, {**SOUND[number], **other}).model_copy(
-        update={"question": f"Why is it old, {day}?"}
-    )
-    write(places.public, one)
-    assert questions(places, capfd)[0] == code
+    one = entry(number, {**SOUND[number], **other})
+    fact = one.facts[0].model_copy(update={"fact": f"It is old, {day}."})
+    for update in ({"question": f"Why is it old, {day}?"}, {"facts": (fact,)}):
+        write(places.public, one.model_copy(update=update))
+        assert questions(places, capfd)[0] == code
 
 
 def test_a_broken_hidden_file_says_only_no(

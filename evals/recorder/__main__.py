@@ -24,7 +24,9 @@ _MONTH = (
 _DATE_IN_WORDS = re.compile(
     rf"\b\d{{1,2}}(?:st|nd|rd|th)?[\s-]+(?:of\s+)?{_MONTH}"
     rf"|\b{_MONTH}[\s-]+(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\b"
-    r"|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}[.-]\d{1,2}[.-]\d{2,4}\b",
+    r"|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}[.-]\d{1,2}[.-]\d{2,4}\b"
+    r"|\b20\d\d([./]?)\d\d\1\d\d\b"
+    r"|\b(?:since|on|from|until|before|after|by|of)\s+the\s+\d{1,2}(?:st|nd|rd|th)\b",
     re.IGNORECASE,
 )
 
@@ -42,8 +44,8 @@ def problem(entry: Entry) -> str | None:
         return "the redaction changes the question"
     if any(redact(text) != text for text in texts):
         return "the redaction changes a fact"
-    if day_moves(entry) and _DATE_IN_WORDS.search(entry.question):
-        return "the day of this one can move, and its question has it in words"
+    if day_moves(entry) and any(_DATE_IN_WORDS.search(text) for text in texts):
+        return "the day of this one can move, and its question or a fact has it in words"
     if any(TELLING.search(text) for text in texts):
         return "the question or a fact has a word that tells what was done"
     return None
