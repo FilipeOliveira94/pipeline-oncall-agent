@@ -90,6 +90,15 @@ With the plan of POA-55, approved by Filipe on 2026-12-28:
 - **A public list of the two scenario numbers does it** (`RETIRED` in [`catalogue.py`](../../evals/catalogue.py)). The entries, the hashes, the draw and the settings contract stay as they were, so all of them can still be checked.
 - **The retired kept-aside id may become public before the final run,** when a script first prints `<id>: retired` for it. Hiding it would take false output and a made-up hash. No run asks about that id, so knowing it helps no answer, and it says nothing about the other 11 except that none of them is one of these two scenarios.
 
+With the plan of POA-14, approved by Filipe on 2027-01-01:
+
+- **The recorder is three PRs:** the recording itself, tried on stand-ins; the pilots on a real stack; the kept-aside half. Each part can be checked alone.
+- **Every incident gets a fresh stack with everything running,** the stream included. On a shared stack, the failed runs of one incident would be in the evidence of the next. With the stream in one half only, the halves would differ in more than their incidents.
+- **Check 1 compares a recording with the stack's real passwords and rows,** not only with patterns, because the development recordings are public. [What it leaves to the redaction](../incident-format.md#recording) was accepted with the plan: comparing those values would stop nearly every recording.
+- **For a kept-aside id more may be printed than the two checks:** "not made", "evidence not read" and the number of a fact that found nothing. Without them nobody knows where to look. "Not made" covers the stack and the failure together, because a failure that was not made says that the id is not a healthy run.
+- **When nothing else helps, Filipe reads the reason in the private folder himself.** No agent does.
+- **The kept-aside half is recorded in one go,** after the development half, in an issue of its own (POA-68). The number of `indirect` failures is reported for the development half only. The one of the kept-aside half comes with the final run.
+
 ## Making a run
 
 ```sh

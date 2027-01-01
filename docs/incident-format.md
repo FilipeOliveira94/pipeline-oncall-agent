@@ -12,6 +12,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 | Catalogue entry, before anything is recorded | [`catalogue.py`](../evals/catalogue.py) |
 | The settings of each failure | [`settings.py`](../evals/settings.py) |
 | Kept-aside split: draw, check, correct | [`split.py`](../evals/split.py) |
+| The recorder: evidence, answer key, checks, saving | [`recorder/`](../evals/recorder/) |
 
 ## Files
 
@@ -45,6 +46,28 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - Texts and log lines have markers such as `[removed:cpf]` where a personal, secret or row value stood. A text of a record, such as an error message, is only `[a text of 100,001 characters is not shown]`, with its own length, when it has over 100,000 characters, before or after the markers. A log line says `[a line of 100,001 characters is not shown]` in the same way, or `[a line of more than 1,048,576 characters is not shown]` when it was not even read. What the rules do not catch, and the condition that all data is synthetic, is in [`epics/diagnosis.md`](epics/diagnosis.md#what-the-redaction-does-not-catch).
 - `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
 - `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. The evaluation report stops when an answer is not the one that an earlier run had and this file does not say why. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
+
+## Recording
+
+[`evals/recorder/`](../evals/recorder/) reads the evidence through the live collectors, makes the answer key from the entry and saves both only when two checks pass. The part that prepares a stack and makes the failure is not there yet (POA-14).
+
+- **Every run, attempt and log is in the recording.** When a collector leaves something out, for example an id that may not be shown or an object that the gate refused, nothing is saved. A finding whose text is not a plain code stops it too.
+- **A log file has the name of its task or service and a number,** `dbt_build-2.log`, never anything from the data.
+- **A log line keeps its time** as a short Airflow record: `{"timestamp": "2026-12-20T05:41:02Z", "event": "dbt build started"}`. A line without a time is plain text.
+- **`lineage.jsonl` is empty** until POA-15 has a reader.
+- **It is saved whole or not at all.** The files are built in `.recording/` and moved at the end: the old answers go first and the new ones come last, because the runner takes an incident as recorded when its answers are there. The next recording removes what a stopped one left. An existing `changes.json` is kept.
+- **A kept-aside recording goes to `recordings/<id>/` in the private folder.** The ids in `evals/kept_aside.json` decide that, not whoever starts the command.
+
+| Check | Looks in every text of the evidence and the answers for |
+| --- | --- |
+| 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
+| 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every error text of `evals/produce/`, read from the code. Parts of the commands and statements that the scripts send |
+
+**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. The name of a table or column in the manifest is not taken for a row value either. Only the redaction looks for all of these.
+
+A failed check names a place and a kind for a public id, `INC-3fa2: check 1 failed: logs/land_drop-1:45: a password of the stack`, never the value. For a kept-aside id it is `INC-3fa2: check 1 failed` and nothing else.
+
+`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question fails when the redaction changes it, when it has a date in another form than `2026-12-19`, or when it has a telling word. The facts are checked for the first and the last of these too. No agent runs it on the real folder unless Filipe or the coordinator asks.
 
 ## The object at fault
 
