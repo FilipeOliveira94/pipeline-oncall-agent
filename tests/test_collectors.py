@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from test_redact import CPF, VALUES
+from test_redact import CPF, GENERATED, VALUES
 
 from pipeline_oncall_agent.collectors.base import MAX_TEXT, Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result, Row
@@ -297,8 +297,23 @@ def test_an_id_or_a_link_with_a_value_is_not_shown_and_not_changed() -> None:
         Collectors(stub).log_lines(DBT)
 
 
+@pytest.mark.parametrize("form", ["the login is {}", "sessionid={}", "password%3D{}", "got ' {} x"])
+def test_a_secret_in_a_newer_form_gets_out_nowhere(form: str) -> None:
+    backend = Planted("x")
+    backend.text = f"ERROR {form.format(GENERATED)}"
+    for way in WAYS_OUT.values():
+        assert GENERATED in repr(way(Collectors(backend, clean=str)))
+        assert GENERATED not in repr(way(Collectors(backend)))
+    backend.lines = lambda _: Found(missing=backend.text)
+    with pytest.raises(LookupError, match=r"\[removed:") as error:
+        Collectors(backend).log_lines(DBT)
+    assert GENERATED not in str(error.value)
+
+
 def test_a_trace_and_a_recording_hold_no_planted_value(incidents: Path) -> None:
     planted = " ".join(f"KeyError: '{value}'" for value in VALUES)
+    planted += f" the login is {GENERATED}, creds=hunter9x"
+    planted_values = (*VALUES, GENERATED, "hunter9x")
     message = json.dumps(f"dbt build failed: {planted}")
     line = f"event=step_failed error_type=x message={message}"
 
@@ -309,7 +324,7 @@ def test_a_trace_and_a_recording_hold_no_planted_value(incidents: Path) -> None:
     edit(incidents, "INC-0001", "logs.jsonl", lambda t: t.replace('lines": 5', 'lines": 7'))
     edit(incidents, "INC-0001", "airflow_runs.jsonl", lambda t: t.replace(TRANSFORM, VALUES[-1]))
     evidence = incidents / "incidents" / "INC-0001" / "evidence"
-    assert all(value in everything_in(evidence) for value in VALUES)
+    assert all(value in everything_in(evidence) for value in planted_values)
 
     collectors = recorded("INC-0001", incidents)
     log = collectors.read_log(DBT)
@@ -324,7 +339,7 @@ def test_a_trace_and_a_recording_hold_no_planted_value(incidents: Path) -> None:
     (evidence / "airflow_runs.jsonl").write_text(written)
     lines = [line.text for line in collectors.log_lines(DBT)]
     (evidence / "logs" / "dbt_build-1.log").write_text("".join(f"{line}\n" for line in lines))
-    for value in VALUES:
+    for value in planted_values:
         assert value not in trace and value not in everything_in(evidence)
     again = recorded("INC-0001", incidents)
     assert [line.text for line in again.log_lines(DBT)] == lines

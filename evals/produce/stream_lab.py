@@ -166,11 +166,16 @@ class StreamLab(Lab):
         """Per ``topic:partition``, the newest event in Bronze. A partition can have none."""
         parts = " UNION ALL ".join(
             "SELECT topic, kafka_partition, max(kafka_offset) AS newest "  # noqa: S608
-            f"FROM iceberg.bronze.bioguardia_telemetry__{name} GROUP BY topic, kafka_partition"
+            f"FROM iceberg.bronze.bioguardia_telemetry__{name} GROUP BY 1, 2"
             for name in DATASETS
         )
-        key = "topic || ':' || CAST(kafka_partition AS varchar)"
-        select = f"SELECT json_format(CAST(map_agg({key}, newest) AS json)) FROM ({parts}) t"  # noqa: S608
+        # In one piece: the platform writes the key like this too, and the recorder takes a
+        # piece without a SELECT for a sentence of ours.
+        select = (
+            "SELECT json_format(CAST(map_agg("  # noqa: S608
+            "topic || ':' || CAST(kafka_partition AS varchar), newest) AS json)) "
+            f"FROM ({parts}) t"
+        )
         return json.loads(self._trino(select) or "{}")
 
     def retention(self) -> dict[str, list[int]]:

@@ -11,6 +11,7 @@ import pytest
 from evals.produce import stack as module
 from evals.produce.stack import Stack, StackError
 from evals.produce.stream_lab import CLIENTS, KAFKA, STREAM, TOPICS, Report, StreamLab
+from evals.recorder.checks import script_texts
 from evals.settings import TELLING
 from tests.stream_standin import FakeStreamLab
 from tests.test_produce_lab import CALLS as BATCH_CALLS
@@ -184,6 +185,13 @@ def test_the_drain_starts_nothing_else(docker: Docker, lab: StreamLab) -> None:
     (command,) = docker.acted
     assert "--no-deps" in command
     assert command[-3:] == (STREAM, "drain", "--allow-data-loss")
+
+
+def test_no_sql_that_the_platform_has_too_is_a_sentence_of_ours() -> None:
+    """The recorder refuses a log with a sentence of these scripts."""
+    found = script_texts()
+    assert "the stream is not reading" in found
+    assert not any("kafka_partition" in one for one in found)
 
 
 # --- The database's password ---------------------------------------------------------

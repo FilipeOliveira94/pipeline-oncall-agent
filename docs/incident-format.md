@@ -12,6 +12,7 @@ The files of one recorded incident, the form the agent answers with, and the fil
 | Catalogue entry, before anything is recorded | [`catalogue.py`](../evals/catalogue.py) |
 | The settings of each failure | [`settings.py`](../evals/settings.py) |
 | Kept-aside split: draw, check, correct | [`split.py`](../evals/split.py) |
+| The recorder: evidence, answer key, checks, saving | [`recorder/`](../evals/recorder/) |
 
 ## Files
 
@@ -45,6 +46,30 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - Texts and log lines have markers such as `[removed:cpf]` where a personal, secret or row value stood. A text of a record, such as an error message, is only `[a text of 100,001 characters is not shown]`, with its own length, when it has over 100,000 characters, before or after the markers. A log line says `[a line of 100,001 characters is not shown]` in the same way, or `[a line of more than 1,048,576 characters is not shown]` when it was not even read. What the rules do not catch, and the condition that all data is synthetic, is in [`epics/diagnosis.md`](epics/diagnosis.md#what-the-redaction-does-not-catch).
 - `about.json` is part of the answer key, because the origin and the difficulty help to guess the answer. The recorder (POA-14) writes it beside `expected.json`: for a kept-aside incident in the private folder, until the final run. The question and the origin are the ones of the catalogue entry. A pilot has no entry, so for a pilot this file is the only place that has them.
 - `changes.json` has the date, the reason and the changed fields as they were, for each change to a question, an answer or a fact. The evaluation report stops when an answer is not the one that an earlier run had and this file does not say why. For a kept-aside incident it stays in the private folder until the final run. No hash of a single answer is published without a salt: with 13 causes it could be guessed.
+
+## Recording
+
+[`evals/recorder/`](../evals/recorder/) reads the evidence through the live collectors, makes the answer key from the entry and saves both only when two checks pass. The part that prepares a stack and makes the failure is not there yet (POA-14).
+
+- **Every run, attempt and log is in the recording.** When a collector leaves something out, for example an id that may not be shown or an object that the gate refused, nothing is saved. A finding whose text is not a plain code stops it too.
+- **A log file has the name of its task or service and a number,** `dbt_build-2.log`, never anything from the data.
+- **A log line keeps its time** as a short Airflow record: `{"timestamp": "2026-12-20T05:41:02Z", "event": "dbt build started"}`. A line without a time is plain text.
+- **`lineage.jsonl` is empty** until POA-15 has a reader.
+- **It is saved whole or not at all.** The files are built in `.recording/` and moved at the end: the old answers go first and the new ones come last, because the runner takes an incident as recorded when its answers are there. When a recording was stopped between the two, the next one first puts the older one back, so its `changes.json` is never lost.
+- **A kept-aside recording goes to `recordings/<id>/` in the private folder.** The ids in `evals/kept_aside.json` decide that, not whoever starts the command.
+
+The checks read every text that the recorder writes. An older `changes.json` is kept as it is.
+
+| Check | Looks for |
+| --- | --- |
+| 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
+| 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every sentence in the code of `evals/produce/`, such as an error text, read from that code. Parts of the commands and statements that the scripts send |
+
+**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. Only the redaction looks for these. A number counts only when it stands alone: inside a longer number it is not found, so a phone number logged with a country code directly before it, or an id with leading zeros, passes.
+
+A failed check names a place and a kind for a public id, `INC-3fa2: check 1 failed: logs/land_drop-1:45: a password of the stack`, never the value. For a kept-aside id it is `INC-3fa2: check 1 failed` and nothing else.
+
+`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question or a fact fails when the redaction changes it or when it has a telling word. It also fails when its entry may have to move to the day of the recording and it has a date in words or in another usual form than `2026-12-19`, which a script cannot replace. That can happen to a failure in the stream, which runs on the real clock, and to an open check that holds back another source. No agent runs it on the real folder unless Filipe or the coordinator asks.
 
 ## The object at fault
 
@@ -226,7 +251,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **Before `start`:** the stream is up (`Stack.start_stream`, with the seed of the incident), it has read in the last 5 minutes, the newest hourly check succeeded and no run of any DAG is unfinished. `telemetry_bronze_hourly` is resumed. It has no catch-up and one active run, so a resume starts one run, for the last full hour. Each good hourly check also starts `telemetry_silver_hourly` and then `watershed_gold_hourly`, if those are resumed.
 - **The time it takes:** the entry's hours and about 1.5 to 2 hours more. `start` first waits for minute 5 to 40 of the hour, so that an outage of one hour has an hourly check in it. If the stream does not show the expected error within 10 minutes, `start` undoes itself. In 20 that error comes only after the hours. The PC must not sleep: a gap of more than 10 minutes ends the `start`.
 - **The day.** The producer and the hourly check use the real clock, so these failures happen on the day they are made. The scripts do not compare it with the entry's `export_date`. For a public incident, whoever records sets the day first, with `evals.split amend`. For the kept-aside half see below.
-- **The retention of 20 is a setting of the stack, and no evidence file shows it.** For a public incident, `start` prints it as read from Kafka: `<id>: ok, Kafka keeps events for 24 hours in segments of 10 minutes`. Whoever records writes it in the entry (POA-20).
+- **The retention of 20 is a setting of the stack, and no evidence file shows it.** For a public incident, `start` prints it as read from Kafka: `<id>: ok, Kafka keeps events for 24 hours in segments of 10 minutes`. Whoever records writes it in the entry.
 - **After 20, Bronze has a gap** where the lost events were, also after `undo`. Do not record another incident of the stream's tables on that stack.
 - **`undo` ends when the stream has read again**, which can take up to 30 minutes after a long outage.
 
@@ -281,7 +306,7 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | `run_label` | Settled | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
 | The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |
-| The stream service's log | May change | ODP-220, not built: one file per hour, by service start. Check when it is: how the start and the hour are written in the key, and the time at the start of each line |
+| The stream service's log | May change | ODP-220: one file per hour, by service start. Check with the first recording: how the start and the hour are written in the key, and the time at the start of each line |
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
 | Runbook ids | Settled | ODP-217. No evidence and no answer has one: code picks the runbook from the cause ([`next_step.py`](../src/pipeline_oncall_agent/diagnosis/next_step.py)) |
 

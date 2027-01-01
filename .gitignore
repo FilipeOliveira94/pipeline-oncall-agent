@@ -18,3 +18,4 @@ change-ledger-*.md
 .claude/worktrees/
 .artifacts/
 diagnoses/
+.recording/

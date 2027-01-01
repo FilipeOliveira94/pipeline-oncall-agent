@@ -57,16 +57,20 @@ _ROW_KEY = (
     "|bank_reference|amount_brl"
 )
 # The last part of a name says whether it holds a secret: `x.secret.key`, but not `business_key`.
-# `pass` alone is a count in a dbt log, and `tokens` are counts of a model.
+# `pass` with a number is a count in a dbt log, and `tokens` are counts of a model.
+_COUNT = r"\d+[.,;:!)\]}\"'\\`|]*(?:\s|\Z)"
 _LABEL = (
-    r"(?:password|passwd|passphrase|awsaccesskeyid|(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))"
+    r"(?:password(?:\d{1,2}|_hash)?|passwd|passphrase|awsaccesskeyid|kaggle_key"
+    # Kafka writes a number as `sessionId=`.
+    rf"|(?<![^\W_])(?:secrets|creds|(?-i:sessionid|JSESSIONID)|pass(?!={_COUNT}))(?==\S)"
+    r"|(?:(?<![^\W_])|(?-i:(?<=[a-z])(?=[A-Z])))"
     r"(?:pwd|pw|(?<=[_.a-z])pass|secret|token|credentials?|jwt|(?<=[-&?])signature"
     r"|(?:secret|access|api|private|fernet|encryption|signing|shared|keystore)[_. -]?key"
     r"(?:[_-]?id)?))"
 )
 _LABEL_IS = (
-    r"(?:\\{0,3}[\"'`]?\s{0,40}(?:=>|->|→|:=|==?|:|(?P<tag>>(?=[^<])))\s{0,40}"
-    r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[bB]?[\"'])|\s{1,9}(?=[\"'])|(?P<wide>\s{2,300}(?=\S))"
+    r"(?:\\{0,3}[\"'`]?\s{0,40}(?:=>|->|→|:=|==?|:|%3D|\\{1,2}u003d|(?P<tag>>(?=[^<])))\s{0,40}"
+    r"|\\{0,3}[\"']\s{0,9},\s{0,9}(?=\\{0,3}[bB]?[\"'])|\s{1,9}(?=[\"'])|(?P<wide>\s{2,}+(?=\S))"
     r"|(?P<xml></\w+>\s*<value>))"
 )
 
@@ -122,7 +126,10 @@ _RULES = (
     _rule(
         "secret",
         r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----.*?(?:-----END [A-Z ]{0,30}-----|\Z)"
-        r"|(?<![\w-])eyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?|\bAKIA[0-9A-Z]{16}\b",
+        r"|(?<![\w-])eyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?|\bAKIA[0-9A-Z]{16}\b"
+        # Of GitHub, GitLab, Slack and Kaggle.
+        r"|(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}"
+        r"|xox[a-z]-[\w-]{10,}|KGAT_\w{20,})",
     ),
     _rule(
         "secret",
@@ -220,6 +227,8 @@ _COUNT_BEFORE = re.compile(
 _COUNT_AFTER = re.compile(r"\s?(?:bytes|rows|records|lines)\b", _I)
 _CLASS = re.compile(r"/?(?:[a-z][a-z0-9]*/){2,}[A-Za-z][A-Za-z0-9]*")  # org/apache/x/S3File
 _TOKEN = re.compile(r"(?<![\w/+.-])[A-Za-z0-9+/]{40,}={0,2}(?![\w/+.-])")
+# As the platform makes a password. A name of this length has words and few capitals or digits.
+_GENERATED = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{40,}+")
 
 _QUOTE = re.compile(
     rf"(?:(?<![\w\\])|(?:(?<=\b[bBrRuUeEnNfF])|(?<=\b[bBrRfF]{{2}}))(?!'s\b)"
@@ -228,7 +237,8 @@ _QUOTE = re.compile(
     r"|\\{1,3}(?P<escaped>['\"])"
     r"(?P<inner>(?:(?!(?P=escaped))[^\\]|\\{3}(?P=escaped)|\\(?!(?P=escaped)).)*)"
     r"\\?(?P=escaped)"
-    r"|(?:\\{1,3}['\"]|['\"`])(?=\S).*\Z)"
+    r"|(?:\\{1,3}['\"]|['\"`])(?=\S).*\Z"
+    r"|(?<=[\s=:(\[{,])['\"][ \t]++(?=\S).*\Z)"  # Before a blank, only where a value starts.
     r"|(?P<curly>“[^“”]{1,2000}”|‘(?:[^‘’]|’(?=\w)){1,2000}’)",
     re.DOTALL,
 )
@@ -310,7 +320,7 @@ def _by_rules(text: str) -> str:
     text = redacted(text)
     for pattern, marker in _RULES:
         text = pattern.sub(_put(marker), text)
-    return _QUOTE.sub(_quoted, _TOKEN.sub(_token, text))
+    return _QUOTE.sub(_quoted, _GENERATED.sub(_generated, _TOKEN.sub(_token, text)))
 
 
 def _put(marker: str) -> Callable[[re.Match[str]], str]:
@@ -335,6 +345,12 @@ def _is_count(found: re.Match[str]) -> bool:
 def _token(found: re.Match[str]) -> str:
     mixed = all(re.search(kind, found[0]) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
     return "[removed:secret]" if mixed and not _CLASS.fullmatch(found[0]) else found[0]
+
+
+def _generated(found: re.Match[str]) -> str:
+    rest = re.sub("[0-9]{8,}", "", found[0])  # Not a counter or a date in a name.
+    small, capital, digit = (len(re.findall(kind, rest)) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
+    return "[removed:secret]" if min(small, capital) >= 7 and digit else found[0]
 
 
 def _quoted(found: re.Match[str]) -> str:

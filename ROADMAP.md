@@ -26,13 +26,13 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-11](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/11) | Agent loop, answer form, citation check and command line | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-12](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/12) | Run-log, stream progress, dbt and findings collectors | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Md/- | Planned |
 | [POA-13](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/13) | Fault injection with neutral traces | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Md/- | Planned |
-| [POA-14](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/14) | Incident recorder, tried on three pilots | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-14](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/14) | Incident recorder, tried on three pilots | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Lg/- | Planned |
 | [POA-15](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/15) | OpenLineage collector | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
 | [POA-16](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/16) | Next step from the runbook | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Lo/- | Sm/- | Planned |
 | [POA-17](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/17) | Live mode with the agent's own read-only accounts | diagnosis | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
-| [POA-18](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/18) | Record 12 incidents: files, delivery, contracts, records, healthy runs | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
-| [POA-19](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/19) | Record 8 incidents: services, credentials, transforms, open checks | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
-| [POA-20](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/20) | Record the 2 stream incidents | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
+| [POA-18](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/18) | Record the development incidents, part 1 of 3 | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-19](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/19) | Record the development incidents, part 2 of 3 | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
+| [POA-20](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/20) | Record the development incidents, part 3 of 3 | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-21](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/21) | Baselines, tuning and the choice of model | evals | research | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-22](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/22) | Final run on the kept-aside incidents, README and demo | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
 | [POA-28](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/28) | Evaluation runner | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Md/- | Planned |
@@ -52,6 +52,7 @@ Value: the agent names the cause of a pipeline failure with cited evidence, and 
 | [POA-62](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/62) | The private folder is a required argument of Places | evals | security | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 | [POA-63](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/63) | The throwaway stack refuses another project's volumes | evals | infrastructure | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
 | [POA-65](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/65) | The throwaway stack and its saved changes are required arguments | evals | maintenance | v0.1.0 Cited diagnosis with measured accuracy | Med/- | Sm/- | Planned |
+| [POA-68](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/68) | Record the kept-aside half in one go | evals | planned | v0.1.0 Cited diagnosis with measured accuracy | Hi/- | Sm/- | Planned |
 
 ## v0.2.0 Document index with a quality gate
 
