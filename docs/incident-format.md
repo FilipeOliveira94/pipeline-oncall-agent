@@ -65,11 +65,11 @@ The checks read every text that the recorder writes. An older `changes.json` is 
 | 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
 | 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every sentence in the code of `evals/produce/`, such as an error text, read from that code. Parts of the commands and statements that the scripts send |
 
-**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. The name of a table or column in the manifest is not taken for a row value either. Only the redaction looks for all of these.
+**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. Only the redaction looks for these.
 
 A failed check names a place and a kind for a public id, `INC-3fa2: check 1 failed: logs/land_drop-1:45: a password of the stack`, never the value. For a kept-aside id it is `INC-3fa2: check 1 failed` and nothing else.
 
-`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question fails when the redaction changes it, when it has a date in another form than `2026-12-19`, or when it has a telling word. The facts are checked for the first and the last of these too. No agent runs it on the real folder unless Filipe or the coordinator asks.
+`uv run python -m evals.recorder questions` needs no stack. It says for each public id whether its question can be asked as it is written, and gives one yes or no for the kept-aside half. A question or a fact fails when the redaction changes it or when it has a telling word. A question also fails when its entry may have to move to the day of the recording and it has the date in another form than `2026-12-19`, which a script cannot replace. That can happen to a failure in the stream, which runs on the real clock, and to an open check that holds back another source. No agent runs it on the real folder unless Filipe or the coordinator asks.
 
 ## The object at fault
 

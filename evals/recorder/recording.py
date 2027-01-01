@@ -99,7 +99,7 @@ def record(
             write_evidence(collectors, evidence, incident_id, platform_version)
             loaded = Gate(new, incident_id).evidence()
         write_key(entry, loaded, answers, waiting)
-        check_values(evidence, answers, stack, loaded.manifest_nodes)
+        check_values(evidence, answers, stack)
         check_answer_key(evidence, answers)
         old_changes = home.of(incident_id) / ANSWERS / incident_id / CHANGES
         if old_changes.exists():  # Why an answer changed is not in the evidence.

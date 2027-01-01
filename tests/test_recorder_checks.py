@@ -182,8 +182,6 @@ def column(**more) -> StackValues:
         ({"values": ["2026-12-19T03:00:00Z"], "key": True}, "2026-12-19T03:00:00Z", False),
         ({"values": ["2026-12-19/A"], "key": True}, "2026-12-19/A", True),
         ({"values": [{"who": ["Moraes", None]}], "personal": True}, "Moraes", True),
-        # The name of a table or column is no row value: a drop has a list of its own tables.
-        ({"values": ["bioguardia_ops__patrols", "patrols"], "key": True}, "patrols", False),
     ],
 )
 def test_which_row_values_are_looked_for(
@@ -219,7 +217,7 @@ def test_a_password_is_found_at_every_place_of_a_base64_text() -> None:
     rng = random.Random(14)  # noqa: S311
     for _ in range(300):
         secret = "".join(rng.choices(string.printable[:94], k=rng.randint(8, 40)))
-        values = _Values(StackValues((secret,), STACK.columns), set())
+        values = _Values(StackValues((secret,), STACK.columns))
         whole = rng.randbytes(rng.randint(0, 9)) + secret.encode() + rng.randbytes(3)
         for encode in (base64.b64encode, base64.urlsafe_b64encode):
             assert values.find(f"Basic {encode(whole).decode()} x") == "a password of the stack"

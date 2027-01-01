@@ -20,10 +20,8 @@ from urllib.parse import quote, quote_plus
 from evals import produce
 from evals.recorder.outcome import NotRecorded
 from evals.settings import TELLING
-from pipeline_oncall_agent.collectors.graph import TABLE_TYPES
 from pipeline_oncall_agent.collectors.logs import read_line
 from pipeline_oncall_agent.collectors.redact import redact
-from pipeline_oncall_agent.evidence import ManifestNode
 
 # A shorter value would be in ordinary log lines. Only the redaction looks for it (Filipe,
 # 2027-01-01), as for dates, whole numbers and the columns below.
@@ -107,18 +105,9 @@ def _strings(value: object) -> Iterator[str]:
                 yield from _strings(inner)
 
 
-def check_values(
-    evidence: Path, answers: Path, stack: StackValues, names: Iterable[ManifestNode]
-) -> None:
-    """Check 1. ``names`` are the tables of the platform: one of their names is no row value."""
-    known = {
-        word.lower()
-        for node in names
-        if node.resource_type in TABLE_TYPES  # The name of a dbt test has its arguments.
-        for name in (node.name, node.schema_name or "", *node.columns)
-        for word in (name, *name.split("__"))
-    }
-    values = _Values(stack, known)
+def check_values(evidence: Path, answers: Path, stack: StackValues) -> None:
+    """Check 1."""
+    values = _Values(stack)
 
     def look(text: str) -> str | None:
         return values.find(text) or ("a text that the redaction changes" if _dirty(text) else None)
@@ -179,13 +168,13 @@ def script_texts() -> frozenset[str]:
 class _Values:
     """Finds any of many values in a text, in one pass: by the first characters, then whole."""
 
-    def __init__(self, stack: StackValues, known: set[str]) -> None:
+    def __init__(self, stack: StackValues) -> None:
         # With nothing to compare, or a password too short to look for, a leak would pass.
         if not stack.passwords or min(map(len, stack.passwords)) < SHORTEST or not stack.columns:
             raise ValueError("check 1 needs the passwords and the rows of the stack")
         self._kinds: dict[str, str] = {}
         for column in stack.columns:
-            for value in _worth_looking_for(column, known):
+            for value in _worth_looking_for(column):
                 for form in _as_written(value):
                     self._kinds.setdefault(form, f"a value of {column.name}")
         for password in stack.passwords:
@@ -211,7 +200,7 @@ def _in_a_number(text: str, start: int, form: str) -> bool:
     return _NUMBER.fullmatch(form) is not None and any(one.isdigit() for one in around)
 
 
-def _worth_looking_for(column: Column, known: set[str]) -> Iterator[str]:
+def _worth_looking_for(column: Column) -> Iterator[str]:
     values = {text for value in column.values for text in _leaves(value)}
     if not (column.personal or column.key) and len(values) <= FEW_VALUES:
         return
@@ -219,7 +208,7 @@ def _worth_looking_for(column: Column, known: set[str]) -> Iterator[str]:
         number = _WHOLE_NUMBER.fullmatch(text)
         # A date of a person is a date too. An id or a phone can be a whole number.
         skip = number and not (column.personal or column.key) or _DATE.fullmatch(text)
-        if len(text) >= SHORTEST and not skip and text.lower() not in known:
+        if len(text) >= SHORTEST and not skip:
             yield text
 
 

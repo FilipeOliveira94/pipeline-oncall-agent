@@ -98,26 +98,14 @@ def _name(log: LogFile) -> str:
 
 
 def _difficulty(entry: Entry, evidence: Evidence, ids: list[tuple[str, ...]]) -> Difficulty | None:
-    """Direct when a fact that names the cause is at the end of a log of the failing task, in an
-    attempt that did not end well: a good run of the same task shows no failure."""
+    """Direct when a fact that names the cause is at the end of a log of the failing task."""
     if entry.cause is Cause.HEALTHY:
         return None
-    good = {
-        (task.dag_id, task.run_id, task.task_id, task.try_number)
-        for task in evidence.airflow_tasks
-        if task.state == "success"
-    }
     last: set[str] = set()
     for log in evidence.logs:
-        if entry.failing_task is None or _name(log) != entry.failing_task:
-            continue
-        source = log.source
-        if isinstance(source, TaskSource) and (
-            (source.dag_id, source.run_id, source.task_id, source.try_number) in good
-        ):
-            continue
-        lines = len(evidence.log_lines[log.name])
-        last |= {f"logs/{log.name}:{n}" for n in range(max(1, lines - LAST_LINES + 1), lines + 1)}
+        if _name(log) == entry.failing_task:
+            lines = range(1, len(evidence.log_lines[log.name]) + 1)
+            last |= {f"logs/{log.name}:{n}" for n in lines[-LAST_LINES:]}
     names_cause = {
         id_ for fact, found in zip(entry.facts, ids, strict=True) if fact.names_cause
         for id_ in found

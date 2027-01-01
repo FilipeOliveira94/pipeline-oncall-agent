@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from recorder_fixture import ID, an_entry, evidence, files, save, with_log
-from test_settings_contract import MARKER, entry, places, write  # noqa: F401
+from test_settings_contract import MARKER, SOUND, entry, places, write  # noqa: F401
 
 from evals.catalogue import RETIRED, load_entry
 from evals.incident_set import IncidentSet, build_set
@@ -185,13 +185,13 @@ def test_every_question_can_be_asked(places: Places, capfd: pytest.CaptureFixtur
 WRONG = {
     'Why is the value "leakword" old?': "the redaction changes the question",
     "Why does leakword@example.org wait?": "the redaction changes the question",
-    "Why is leakword old since 19 December?": "the question has a date",
-    "Why is leakword old since December 19th?": "the question has a date",
-    "Why is leakword old since the 1st of Dec.?": "the question has a date",
-    "Why is leakword old since December the 19th?": "the question has a date",
-    "Why is leakword old since 19-Dec?": "the question has a date",
-    "Why is leakword old since 19.12.2026?": "the question has a date",
-    "Why is leakword old since 19/12?": "the question has a date",
+    "Why is leakword old since 19 December?": "the day of this one can move",
+    "Why is leakword old since December 19th?": "the day of this one can move",
+    "Why is leakword old since the 1st of Dec.?": "the day of this one can move",
+    "Why is leakword old since December the 19th?": "the day of this one can move",
+    "Why is leakword old since 19-Dec?": "the day of this one can move",
+    "Why is leakword old since 19.12.2026?": "the day of this one can move",
+    "Why is leakword old since 19/12?": "the day of this one can move",
     "Why did the drill leakword fail?": "the question or a fact has a word that tells",
 }
 
@@ -204,7 +204,7 @@ def test_a_question_that_cannot_be_asked_is_named_and_not_shown(
     why: str,
 ) -> None:
     for folder in (places.public, places.hidden):
-        path = min(folder.iterdir())
+        path = next(p for p in folder.iterdir() if load_entry(p).scenario in (19, 20))
         sound = path.read_text()
         path.write_text(
             load_entry(path).model_copy(update={"question": question}).model_dump_json()
@@ -219,16 +219,29 @@ def test_a_question_that_cannot_be_asked_is_named_and_not_shown(
         path.write_text(sound)
 
 
-@pytest.mark.parametrize("day", ["2026-12-19", "may 2026", "in march", "12 hours"])
-def test_these_are_not_dates_in_words(
+@pytest.mark.parametrize(
+    ("number", "day", "code"),
+    [
+        *((19, day, 0) for day in ("2026-12-19", "may 2026", "in march", "12 hours")),
+        # The day of a file never moves. The one of an open check can, with another source.
+        (1, "19 December", 0),
+        (17, "19 December", 0),
+        (18, "19 December", 1),
+    ],
+)
+def test_which_dates_are_a_problem(
     places: Places,  # noqa: F811
     capfd: pytest.CaptureFixture[str],
+    number: int,
     day: str,
+    code: int,
 ) -> None:
-    path = min(places.public.iterdir())
-    asked = f"Why is it old, {day}?"
-    path.write_text(load_entry(path).model_copy(update={"question": asked}).model_dump_json())
-    assert questions(places, capfd)[0] == 0
+    other = {"other_source": "a_source", "other_mart": "a_schema.a_mart"} if number == 18 else {}
+    one = entry(number, {**SOUND[number], **other}).model_copy(
+        update={"question": f"Why is it old, {day}?"}
+    )
+    write(places.public, one)
+    assert questions(places, capfd)[0] == code
 
 
 def test_a_broken_hidden_file_says_only_no(

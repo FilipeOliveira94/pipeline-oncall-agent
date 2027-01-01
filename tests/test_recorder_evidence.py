@@ -216,18 +216,15 @@ def test_only_the_failing_task_and_facts_that_name_the_cause_make_it_direct(
     nobody = an_entry(failing_task=None, expected_difficulty="indirect")
     facts = [one.model_dump(mode="json") for one in an_entry().facts]
     facts[0]["searches"] = facts[0]["searches"][1:]  # The record alone.
-    found = evidence()
-    good = tuple(
-        task.model_copy(update={"state": "success"}) if task.task_id == "dbt_build" else task
-        for task in found.airflow_tasks
-    )
-    for entry, seen in (
-        (other, found),
-        (nobody, found),
-        (an_entry(facts=facts), found),
-        (an_entry(), replace(found, airflow_tasks=good)),
-    ):
-        save(tmp_path, entry, seen)
+    for entry in (other, nobody, an_entry(facts=facts)):
+        save(tmp_path, entry)
         assert load_about(tmp_path / ANSWERS, ID).difficulty == "indirect"
     save(tmp_path, healthy())
     assert load_about(tmp_path / ANSWERS, "INC-0002").difficulty is None
+
+
+def test_the_log_of_an_attempt_that_succeeded_counts_too(tmp_path: Path) -> None:
+    found = evidence()
+    good = tuple(task.model_copy(update={"state": "success"}) for task in found.airflow_tasks)
+    save(tmp_path, an_entry(), replace(found, airflow_tasks=good))
+    assert load_about(tmp_path / ANSWERS, ID).difficulty == "direct"

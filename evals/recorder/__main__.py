@@ -15,6 +15,7 @@ from evals.split import MISSING, KeptAside, Places, real_places
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.schema import parse, read_text
 
+_IN_THE_STREAM = {10, 13, 19, 20}
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
@@ -28,6 +29,12 @@ _DATE_IN_WORDS = re.compile(
 )
 
 
+def day_moves(entry: Entry) -> bool:
+    """The stream runs on the real clock, and the other source that an open check holds back
+    always fetches today. So these may not keep the day that the entry has."""
+    return entry.scenario in _IN_THE_STREAM or "other_source" in entry.settings.parameters
+
+
 def problem(entry: Entry) -> str | None:
     """Why the recording of this entry would be refused, or its question changed."""
     texts = [entry.question, *(fact.fact for fact in entry.facts)]
@@ -35,8 +42,8 @@ def problem(entry: Entry) -> str | None:
         return "the redaction changes the question"
     if any(redact(text) != text for text in texts):
         return "the redaction changes a fact"
-    if _DATE_IN_WORDS.search(entry.question):
-        return "the question has a date that is not written as 2026-12-19"
+    if day_moves(entry) and _DATE_IN_WORDS.search(entry.question):
+        return "the day of this one can move, and its question has it in words"
     if any(TELLING.search(text) for text in texts):
         return "the question or a fact has a word that tells what was done"
     return None
