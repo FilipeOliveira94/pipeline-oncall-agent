@@ -10,8 +10,8 @@ from collections.abc import Sequence
 
 from evals.catalogue import load_entry
 from evals.produce.incident import Incidents, outcome
-from evals.produce.lab import Lab
 from evals.produce.stack import LandingObjects, Stack, StackError
+from evals.produce.stream_lab import StreamLab
 from evals.settings import follows, settings_of
 from evals.split import MISSING, KeptAside, Places, real_places
 from pipeline_oncall_agent.schema import parse, read_text
@@ -75,7 +75,7 @@ def main(
     if args.command == "ready":
         return 0 if ready(places) else 1
     stack = stack or Stack()
-    incidents = incidents or Incidents(LandingObjects(stack), places, lab=Lab(stack))
+    incidents = incidents or Incidents(LandingObjects(stack), places, lab=StreamLab(stack))
     if args.command in ("start", "check", "undo"):
         ok, line = outcome(incidents, args.command, args.incident)
         print(line)

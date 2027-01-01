@@ -11,9 +11,8 @@ import pytest
 from evals.produce import batch
 from evals.produce.batch import STEP_FAULTS
 from evals.produce.files import FaultError
-from evals.produce.incident import FAULTS, NOT_YET, Incidents, outcome
+from evals.produce.incident import FAULTS, Incidents, outcome
 from evals.produce.lab import StatementEnded, Step
-from evals.settings import CONTRACT as SETTINGS
 from evals.split import Places
 from tests.lab_standin import CONTRACT, FILES, LOTS, MART, REFRESH, SQL, FakeLab
 from tests.produce_standin import ROW, bucket
@@ -392,24 +391,18 @@ def test_a_kept_aside_failure_shows_only_its_id_and_the_result(
     incidents: Incidents, capfd: pytest.CaptureFixture[str]
 ) -> None:
     for number in PARAMETERS:
-        assert say(incidents, "start", number, seed=6) == NOT_YET
-    missing = dict.fromkeys(set(SETTINGS) - set(FAULTS), FAULTS[1])
-    whole = Incidents(
-        incidents.store, incidents.places, {**FAULTS, **missing}, incidents.saved, FakeLab()
-    )
-    for number in PARAMETERS:
         lab = lab_for(number)
-        object.__setattr__(whole, "lab", lab)
-        assert say(whole, "check", number, seed=6) == "failed"
-        assert say(whole, "start", number, seed=6) == "ok"
-        assert say(whole, "check", number, seed=6) == "failed"
+        object.__setattr__(incidents, "lab", lab)
+        assert say(incidents, "check", number, seed=6) == "failed"
+        assert say(incidents, "start", number, seed=6) == "ok"
+        assert say(incidents, "check", number, seed=6) == "failed"
         finish(lab, number)
-        assert say(whole, "check", number, seed=6) == "ok"
-        assert not whole.saved.exists()  # The note names a table or a task.
-        assert say(whole, "undo", number, seed=6) == "ok"
+        assert say(incidents, "check", number, seed=6) == "ok"
+        assert not incidents.saved.exists()  # The note names a table or a task.
+        assert say(incidents, "undo", number, seed=6) == "ok"
     assert "".join(capfd.readouterr()) == ""
 
 
-def test_the_missing_scripts_are_the_ones_of_other_issues() -> None:
-    assert set(FAULTS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 17, 18}
+def test_every_failure_that_is_not_retired_and_every_healthy_run_has_a_script() -> None:
+    assert set(FAULTS) == set(range(1, 25)) - {11, 12}
     assert set(PARAMETERS) == set(STEP_FAULTS) <= set(SOUND)

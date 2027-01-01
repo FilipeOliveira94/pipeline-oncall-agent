@@ -26,6 +26,7 @@ SERVICES = (
     *("postgres", "minio", "trino"),
     *("airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"),
 )
+STREAM_SERVICES = ("kafka", "bioguardia-telemetry", "telemetry-bronze")
 TRINO_MEMORY = "4g"  # Without a limit it sizes itself to the memory of the whole PC.
 HEALTHY_SECONDS = 180
 STORE_SERVICE = "airflow-scheduler"  # Has boto3 and the login of the object store.
@@ -145,8 +146,9 @@ class Stack:
 
     # --- What a fault or the recorder does in it -----------------------------------
 
-    def execute(self, service: str, *command: str, stdin: bytes = b"") -> bytes:
-        return self._docker("exec", "-i", self.container(service), *command, stdin=stdin)
+    def execute(self, service: str, *command: str, stdin: bytes = b"", timeout: int = 300) -> bytes:
+        name = self.container(service)
+        return self._docker("exec", "-i", name, *command, stdin=stdin, timeout=timeout)
 
     def generate(self, seed: int, first: str, last: str) -> None:
         """Publish the drops of these days. The seed goes only into the environment."""
@@ -155,12 +157,28 @@ class Stack:
         command = ("export", "generate", "--start", first, "--end", last, "--workers", "4")
         self._compose("run", "--rm", "-T", "bioguardia-ops-export", *command, env=env)
 
-    def stop(self, service: str) -> None:
-        self._docker("container", "stop", self.container(service))
+    def start_stream(self, seed: int) -> None:
+        """Kafka, its topics, the producer and the stream, beside a stack that is up."""
+        store = (STORE_SERVICE, "python", "-m", "open_data_platform.lakehouse.medallion_build")
+        self.execute(*store, "ensure-catalog", "--run-label", "stream-setup")
+        self.execute(STORE_SERVICE, "bash", "/opt/odp/spark/warm_ivy.sh", timeout=900)
+        env = {"ODP_BIOGUARDIA_SEED": str(seed)}
+        self._compose("up", "-d", "--no-build", "--wait", *STREAM_SERVICES, env=env, timeout=900)
+        for service in STREAM_SERVICES:
+            self.container(service)
 
-    def start(self, service: str) -> None:
+    def stop(self, service: str) -> None:
+        """Also one that waits to start again after a failure. Docker leaves it stopped."""
+        self._docker("container", "stop", self._container(service)["Id"])
+
+    def kill(self, service: str) -> None:
+        self._docker("container", "kill", "--signal", "KILL", self._container(service)["Id"])
+
+    def start(self, service: str, wait: bool = True) -> None:
         """Also when it runs already. Returns when the service is healthy."""
         self._docker("container", "start", self._container(service)["Id"])
+        if not wait:
+            return
         end = time.monotonic() + HEALTHY_SECONDS
         while self._container(service)["State"]["Health"]["Status"] != "healthy":
             if time.monotonic() > end:
@@ -170,6 +188,53 @@ class Stack:
     def stopped_at(self, service: str) -> str | None:
         state = self._container(service)["State"]
         return None if state["Running"] else state["FinishedAt"]
+
+    def exit_code(self, service: str) -> int | None:
+        """None while it runs, or waits to start again."""
+        state = self._container(service)["State"]
+        return None if state["Running"] or state["Restarting"] else state["ExitCode"]
+
+    def running(self) -> dict[str, list[str]]:
+        """The container and the start time of each service that runs, or waits to start again."""
+        found = self._inspect("container", self._ids("container"))
+        self._guard(found)
+        return {
+            one["Config"]["Labels"][f"{_COMPOSE}.service"]: [one["Id"], one["State"]["StartedAt"]]
+            for one in found
+            if (one["State"]["Running"] or one["State"]["Restarting"])
+            and one["Config"]["Labels"].get(f"{_COMPOSE}.oneoff", "False") == "False"
+        }
+
+    def address(self, service: str) -> str | None:
+        """Inside the stack. None while it does not run."""
+        networks = self._container(service)["NetworkSettings"]["Networks"].values()
+        return next((one["IPAddress"] for one in networks if one["IPAddress"]), None)
+
+    def run_once(self, service: str, *command: str) -> None:
+        """Another mode of a service that is stopped. Starts no other service."""
+        self._container(service)
+        self._compose("run", "--rm", "--no-deps", "-T", service, *command, timeout=3600)
+
+    def recreate(self, *services: str, wait: bool = True) -> None:
+        """With the settings as they are now. Only these services, not what they depend on."""
+        for service in services:
+            self._container(service)
+        waits = ("--wait",) if wait else ()
+        self._compose("up", "-d", "--no-deps", "--no-build", *waits, *services)
+
+    def database_password(self, new: bool = False) -> str:
+        """The one in the settings. No service gets a new one before it is created again."""
+        self.container("postgres")
+        settings, name = self.folder / "settings.env", "POSTGRES_PASSWORD="
+        lines = settings.read_text().splitlines()
+        (at,) = (number for number, line in enumerate(lines) if line.startswith(name))
+        if new:
+            lines[at] = name + secrets.token_hex(20)
+            changed = settings.with_suffix(".new")
+            changed.touch(mode=0o600)
+            changed.write_text("\n".join([*lines, ""]))
+            changed.replace(settings)
+        return lines[at].removeprefix(name)
 
     def rotate_login(self) -> None:
         """A new Trino password on the host and in the server. Its clients keep the old one."""
