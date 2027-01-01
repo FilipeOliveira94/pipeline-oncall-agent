@@ -58,7 +58,9 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - **It is saved whole or not at all.** The files are built in `.recording/` and moved at the end: the old answers go first and the new ones come last, because the runner takes an incident as recorded when its answers are there. When a recording was stopped between the two, the next one first puts the older one back, so its `changes.json` is never lost.
 - **A kept-aside recording goes to `recordings/<id>/` in the private folder.** The ids in `evals/kept_aside.json` decide that, not whoever starts the command.
 
-| Check | Looks in every text of the evidence and the answers for |
+The checks read every text that the recorder writes. An older `changes.json` is kept as it is.
+
+| Check | Looks for |
 | --- | --- |
 | 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
 | 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every sentence in the code of `evals/produce/`, such as an error text, read from that code. Parts of the commands and statements that the scripts send |
