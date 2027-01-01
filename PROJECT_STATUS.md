@@ -26,7 +26,7 @@ Current state only; no history (that is in PRs, release notes and `docs/history/
 
 ## Waiting on Filipe
 
-- Nothing now.
+- POA-14, before its pilots: whether check 1 may leave out the two columns with table names that are part of a business key (`deleted_records`, `export_manifest`). The question is on #14.
 
 ## Known limits
 

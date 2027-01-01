@@ -65,7 +65,7 @@ The checks read every text that the recorder writes. An older `changes.json` is 
 | 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
 | 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every sentence in the code of `evals/produce/`, such as an error text, read from that code. Parts of the commands and statements that the scripts send |
 
-**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. Only the redaction looks for these.
+**Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. Only the redaction looks for these. A number counts only when it stands alone: inside a longer number it is not found, so a phone number logged with a country code directly before it, or an id with leading zeros, passes.
 
 A failed check names a place and a kind for a public id, `INC-3fa2: check 1 failed: logs/land_drop-1:45: a password of the stack`, never the value. For a kept-aside id it is `INC-3fa2: check 1 failed` and nothing else.
 
@@ -283,7 +283,7 @@ Checked on 2026-12-26 against the Open Data Platform: v0.4.0, the ODP-54 branch 
 | `run_label` | Settled | The Airflow run id, unchanged. Older rows have `_` for `:` and `+` |
 | `error_type`, `error_message` | May change | ODP-219 uses more of the values. The schema checks the shape, not the list |
 | The failure line | May change | Log text here; [`collectors/logs.py`](../src/pipeline_oncall_agent/collectors/logs.py) takes it apart. `event=step_failed …` is settled (ODP-54). `stage=failed error_type=<class> message=…` is what the landings and the coverage report still write, also for a corrected file that a landing turned down while it succeeded. Check after ODP-219: which lines keep the old form, the `run_id` of the stream service, and any new field |
-| The stream service's log | May change | ODP-220, not built: one file per hour, by service start. Check when it is: how the start and the hour are written in the key, and the time at the start of each line |
+| The stream service's log | May change | ODP-220: one file per hour, by service start. Check with the first recording: how the start and the hour are written in the key, and the time at the start of each line |
 | `lineage` | Open | ODP-57, not built. Our own short form of an OpenLineage event; the DAG, run, step and error may be null |
 | Runbook ids | Settled | ODP-217. No evidence and no answer has one: code picks the runbook from the cause ([`next_step.py`](../src/pipeline_oncall_agent/diagnosis/next_step.py)) |
 
