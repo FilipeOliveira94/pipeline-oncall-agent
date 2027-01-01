@@ -95,6 +95,7 @@ In each case the model, the trace and the recording get the value as it was, wit
 | A landline of 10 digits without a separator, which looks like a Unix time | `9932345678` |
 | An unquoted row value in a text that no rule knows | `[1,<name>,x]` |
 | The rest of a value after a line break, with or without quotes: in a plain-text log, and in a task's output where each line is an Airflow record of its own (corrected on 2026-12-31; [POA-59](https://github.com/FilipeOliveira94/pipeline-oncall-agent/issues/59) decides it before POA-17) | `KeyError: 'Maria`, then `<name>' in x` on the next line |
+| A value after a quote that is followed by a space and never closed (accepted on 2026-12-28, on the same condition), since POA-48 only where the quote is at the start of a text, is a backtick, or follows a backslash or a sign other than `= : ( [ { ,`. There it often closes a value | `got -' <name> and more` |
 
 The review of the finished code found these as well. They are not in the list that Filipe accepted with the plan, so accepting or refusing them is a decision on the PR:
 
@@ -271,7 +272,7 @@ In these, the value is known by its shape, so `<V>` is not any secret:
 ```
 
 - **Line 87** is a generated secret, in any sentence or command: 40 or more letters, digits, `-` and `_` in a row, with at least 7 small letters, 7 capitals and a digit. Runs of 8 or more digits do not count, because names hold counters and dates. The platform makes its Trino passwords so, and about 1 in 1,000 of them has too few of one kind and stays.
-- **Line 92** is for any value, with `'` or `"`, and holds for real data too. The quote has to follow a blank or one of `= : ( [ { ,`. After another sign, at the start of a text, with a backtick, or with a backslash before the quote, the value stays: there the quote often closes a value. Filipe accepted the backtick with the plan. Accepting or refusing the other three is a decision on the PR of POA-48.
+- **Line 92** is for any value, with `'` or `"`, and holds for real data too. The quote has to follow a blank or one of `= : ( [ { ,`. Where else the quote stands, the value stays, for synthetic data only ("What the redaction does not catch").
 - `pass=1234` stays, because a count looks the same.
 
 ### Forms that stay
@@ -287,6 +288,7 @@ Filipe accepted these limits on 2027-01-01 (POA-48). For most of them a rule wou
 | `auth: X`, `session=X` | `ssl.client.auth=required` and Spark's `session=…` are ordinary | 32 |
 | `Basic X`, `bearer X` without `Authorization` | The tools print the name of the header, and that form is on the list | 44 |
 | A URL password such as `a',b'c`, `a'}b` or `35/a?b=c` | Tools that build a URL encode these signs, and `trino:8080/v1?u=a@b` looks like the last one | 0 |
+| The names of lines 76 to 78, 81 and 82 in another way: `pass: X`, `secrets: X`, `creds = X`, `sessionid -> X`, `SessionId=X`, `SESSIONID=X`; and `password%253DX` | Spark's `SessionId: …` and Kafka's `sessionId=INVALID` are ordinary. Found while building, so Filipe accepts this row with the merge of that PR | 16 |
 
 **For real data they hold on one condition: every secret of the platform has a shape that a rule knows.**
 

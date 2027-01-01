@@ -182,6 +182,7 @@ def test_a_value_of_a_listed_shape_is_taken_out(number: str) -> None:
     "form",
     """\
 password X|password is X|password is: X|password (X)|password for admin is X|api key is X|token X
+with password X|password was X|secretKey X|session_token X|aws_secret_access_key X
 credentials odp/X|mysql -pX|docker login -p X|curl -u odp:X|keytool -storepass X|login odp:X
 redis-cli -a X|mc admin user add m odp X|WITH PASSWORD X|IDENTIFIED BY X|x.secret.key X|a_pw X
 auth: X|session=X|Basic X|bearer X|a://odp:a',b'X@host|a://odp:a'}X@host|a://odp:35/a?b=X@host
@@ -286,7 +287,10 @@ not_null_mart_bioguardia_patrol_coverage_zone_id_2 00000-0-3f2b8c1e-5d47-4c0a-9b
 the tasks' log and the dags' state, xoxo, KGAT_ and ghp_ are prefixes"""  # noqa: E501
 
 
-@pytest.mark.parametrize("text", KEPT.splitlines())
+WIDE = [f"business_key{' ' * 301}zone", f"Reset the password{' ' * 301}"]
+
+
+@pytest.mark.parametrize("text", [*KEPT.splitlines(), *WIDE])
 def test_what_a_diagnosis_needs_stays(text: str) -> None:
     assert redact(text) == text
 
