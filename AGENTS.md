@@ -90,6 +90,7 @@ Language, size and risk, review gates and model policy: `~/.agents/claude/workfl
 - **Extra reviewers:** none
 - **Skip review:** none
 - **Model exceptions:** none
+- **OpenAI project access:** approved
 - **Actions minutes:** public (free)
 - **CI docs list:** the default without `AGENTS.md` and `.claude/settings.json`; the `checks` job (lint, format, secret scan) runs on docs-only PRs too
 - **Shared resources:** the Open Data Platform Compose stack (one checkout at a time)
