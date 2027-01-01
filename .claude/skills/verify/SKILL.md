@@ -7,7 +7,7 @@ description: "Finds the bugs in your own change before the review gates do: runs
 
 Goal: a reviewer finds nothing you could have found by using the change. Green checks are the start: they cover the cases you thought of.
 
-**Never here:** a paid call, a read of the kept-aside folder, or the login of a stack that is not your own. That rules out typing `pipeline-oncall diagnose`, `python -m evals.run run`, and any `python -m evals.produce` or `python -m evals.split` command: typed like that, the last two use the real private folder.
+**Never here:** a paid call, a read of the kept-aside folder, or the login of a stack that is not your own. That rules out typing `pipeline-oncall diagnose`, `python -m evals.run run`, and any `python -m evals.produce`, `python -m evals.split` or `python -m evals.recorder` command: typed like that, the last three use the real private folder.
 
 ## 1. Run the checks that fit
 
@@ -33,7 +33,7 @@ The loop for a test that must run many times:
 
 - **A saved diagnosis or transcript:** `uv run pipeline-oncall show <file>`; `tests/fixtures/eval_run/transcripts/` has some. `uv run pipeline-oncall spending` costs nothing.
 - **`diagnose`:** write a throwaway test under `tests/` like the `diagnose` fixture in `tests/test_diagnose_command.py`: stand-in model, fake key, incident and output in `tmp_path`. The fixture captures the command's output, so print the text it returns, run with `-s`, read it and the saved file, then delete the test. Under `tests/` the spending record is a temporary one.
-- **`evals.split`:** call `main(argv, places=...)` with every path of `Places` temporary.
+- **`evals.split` and `evals.recorder`:** call `main(argv, places=...)` with every path of `Places` temporary.
 - **`evals.produce`:** `places` is not enough: `stack` and `incidents` default to the real throwaway stack and its saved changes, and `down` removes both. Pass all three, with a stand-in Docker and temporary folders (`tests/test_produce_stack.py` has the stand-ins).
 - **`evals.run score`:** on a copy of a run, never on a recorded one. **`report`** reads a whole repository: build one in `tmp_path` with `build_repo` of `tests/eval_repo.py`, as `tests/test_eval_report.py` does.
 
