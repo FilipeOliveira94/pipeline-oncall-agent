@@ -21,8 +21,9 @@ _MONTH = (
 )
 # A new day of an entry replaces its date only where it stands as 2026-12-19.
 _DATE_IN_WORDS = re.compile(
-    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b"
-    r"|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b",
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?[\s-]+(?:of\s+)?{_MONTH}"
+    rf"|\b{_MONTH}[\s-]+(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\b"
+    r"|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}[.-]\d{1,2}[.-]\d{2,4}\b",
     re.IGNORECASE,
 )
 

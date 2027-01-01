@@ -12,7 +12,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -20,6 +20,7 @@ from urllib.parse import quote, quote_plus
 from evals import produce
 from evals.recorder.outcome import NotRecorded
 from evals.settings import TELLING
+from pipeline_oncall_agent.collectors.graph import TABLE_TYPES
 from pipeline_oncall_agent.collectors.logs import read_line
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.evidence import ManifestNode
@@ -46,13 +47,14 @@ _ANSWER_KEY = re.compile(
 )
 # Parts of what the scripts send to the stack. None of them is in the platform's own messages.
 _COMMANDS = re.compile(
-    r"rollback_to_snapshot|ORDER BY raw_object_key DESC|is_draining|docker (?:compose|exec)"
+    r"rollback_to_snapshot|ORDER BY raw_object_key(?:,| DESC)|is_draining|docker (?:compose|exec)"
     r"|kafka-(?:configs|topics|delete-records)",
     re.IGNORECASE,
 )
 # The platform's own messages and one of its Spark jobs name an issue: odp-174-silver-scd2
 _ODP_ISSUE = re.compile(r"odp[-_]?[0-9]", re.IGNORECASE)
-_SHORTEST_MESSAGE = 18
+_SHORTEST_TEXT = 18
+_SQL = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|AND|ORDER|UPDATE|INSERT|DELETE|ALTER)\b|\n|[{}<]")
 
 type Look = Callable[[str], str | None]
 
@@ -62,7 +64,7 @@ class Column:
     """All values of a column of the stack's drops or stream tables. ``name`` is public."""
 
     name: str
-    values: Iterable[object]
+    values: Iterable[object] = field(repr=False)
     personal: bool = False
     key: bool = False
 
@@ -71,7 +73,7 @@ class Column:
 class StackValues:
     """What the stack of this recording really has. A rotated password is there twice."""
 
-    passwords: tuple[str, ...]
+    passwords: tuple[str, ...] = field(repr=False)
     columns: tuple[Column, ...]
 
 
@@ -112,6 +114,7 @@ def check_values(
     known = {
         word.lower()
         for node in names
+        if node.resource_type in TABLE_TYPES  # The name of a dbt test has its arguments.
         for name in (node.name, node.schema_name or "", *node.columns)
         for word in (name, *name.split("__"))
     }
@@ -147,28 +150,30 @@ def _tells(text: str) -> str | None:
     if _COMMANDS.search(text):
         return "a command of our scripts"
     lower = text.lower()
-    if any(message in lower for message in script_messages()):
-        return "a message of our scripts"
+    if any(message in lower for message in script_texts()):
+        return "a text of our scripts"
     return None
 
 
 @cache
-def script_messages() -> frozenset[str]:
-    """Every error text in ``evals/produce``, read from the code, so a new one is in by itself."""
+def script_texts() -> frozenset[str]:
+    """Every sentence in ``evals/produce``, read from the code, so a new one is in by itself. An
+    error text can reach its ``raise`` through a variable, so all of them count. Not the
+    docstrings, and no SQL or program: pieces of those are in the platform's own logs too, and
+    ``_COMMANDS`` has what is only ours."""
     found: set[str] = set()
     for file in Path(produce.__file__).parent.glob("*.py"):
-        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
-            called = ast.unparse(node.func) if isinstance(node, ast.Call) else ""
-            if isinstance(node, ast.Raise) or called.endswith("Error"):
-                found |= {
-                    part.value.strip().lower()
-                    for part in ast.walk(node)
-                    if isinstance(part, ast.Constant) and isinstance(part.value, str)
-                }
-    messages = frozenset(text for text in found if len(text) >= _SHORTEST_MESSAGE)
-    if not messages:
-        raise ValueError("the scripts have no message to look for")
-    return messages
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        alone = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value.strip().lower()
+                sentence = len(text) >= _SHORTEST_TEXT and text.count(" ") >= 2
+                if sentence and not _SQL.search(node.value) and id(node) not in alone:
+                    found.add(text)
+    if not found:
+        raise ValueError("the scripts have no text to look for")
+    return frozenset(found)
 
 
 class _Values:
@@ -228,8 +233,12 @@ def _leaves(value: object) -> Iterator[str]:
                 yield from _leaves(inner)
         case None | dt.date():
             return
+        case float() if value.is_integer():
+            yield str(int(value))
         case _:
-            yield str(value).strip()
+            text = str(value).strip()
+            # A whole number that was read as a decimal one: 1234567.0
+            yield text.partition(".")[0] if _WHOLE_NUMBER.fullmatch(text) else text
 
 
 def _as_written(value: str) -> set[str]:

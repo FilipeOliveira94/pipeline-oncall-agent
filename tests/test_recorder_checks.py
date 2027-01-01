@@ -33,7 +33,7 @@ from evals.recorder.checks import (
     StackValues,
     _Values,
     check_answer_key,
-    script_messages,
+    script_texts,
     texts,
 )
 from evals.recorder.outcome import NotRecorded, line
@@ -70,7 +70,12 @@ ANSWER_KEY = {
     "a simulated outage": "a word that tells what was done",
     "scenario 9": "a word that tells what was done",
     "POA-14": "a word that tells what was done",
-    "the store: the object store did not stay down": "a message of our scripts",
+    "the store: the object store did not stay down": "a text of our scripts",
+    # These two reach their error through a variable.
+    "the log of the task before the failure was not saved": "a text of our scripts",
+    "patrols: does not have only the problem of the entry": "a text of our scripts",
+    "ORDER BY raw_object_key, CAST(record_index AS bigint) LIMIT 4": "a command of our scripts",
+    "is_paused = true, is_draining = false": "a command of our scripts",
     "EXECUTE rollback_to_snapshot(12)": "a command of our scripts",
     "order by raw_object_key desc": "a command of our scripts",
     "docker compose stop minio": "a command of our scripts",
@@ -142,6 +147,7 @@ def test_a_leak_gets_past_the_real_redaction_and_not_past_the_check(tmp_path: Pa
     [
         "odp-174-silver-scd2",  # A Spark job of the platform.
         "ODP-219: the landing ends here",
+        "DELETE FROM iceberg.silver.t WHERE execution_id = ?",
         "default",
         "planted_on",
         "0047110",
@@ -169,6 +175,8 @@ def column(**more) -> StackValues:
         ({"values": ["Moraes"], "personal": True}, "Moraes", True),
         ({"values": range(100_000, 100_100)}, "100007 rows", False),
         ({"values": [100_007], "key": True}, "id 100007", True),
+        ({"values": [1_234_567.0], "key": True}, "id 1234567", True),
+        ({"values": ["1234567.0"], "key": True}, "id 1234567", True),
         ({"values": [100_007], "key": True}, "1000071 rows, 9100007", False),
         ({"values": ["2026-12-19"], "key": True}, "2026-12-19", False),
         ({"values": ["2026-12-19T03:00:00Z"], "key": True}, "2026-12-19T03:00:00Z", False),
@@ -224,12 +232,16 @@ def test_many_hits_are_counted(tmp_path: Path) -> None:
     assert caught.value.why[-1] == "and 5 more"
 
 
-def test_the_messages_come_from_the_code_of_the_scripts() -> None:
-    messages = script_messages()
-    assert "the old password is still accepted" in messages  # batch.py
-    assert "version 2 is not released yet" in messages  # files.py
-    assert "this is not the throwaway stack; nothing was done" in messages  # stack.py
-    assert all(len(one) >= 18 for one in messages)
+def test_the_texts_come_from_the_code_of_the_scripts() -> None:
+    found = script_texts()
+    assert "the new password is not accepted" in found  # batch.py
+    assert "version 2 is not released yet" in found  # files.py
+    assert "this is not the throwaway stack; nothing was done" in found  # stack.py
+    assert not any("the table's current snapshot and the one before it" in one for one in found)
+
+
+def test_what_the_stack_has_is_not_in_a_repr() -> None:
+    assert not any(one in repr(STACK) for one in (*PASSWORDS, STAFF, PATROL))
 
 
 def test_only_a_known_result_can_be_printed() -> None:

@@ -2,7 +2,8 @@
 
 It is built in a folder that counts for nothing and moved at the end. A kill at any moment
 leaves the recording as it was, or none, and never new evidence beside old answers: the runner
-takes an incident as recorded when its answers are there, so they go first and come last.
+takes an incident as recorded when its answers are there, so they go first and come last. The
+next start puts back an older recording that was on its way out.
 """
 
 import datetime as dt
@@ -18,7 +19,7 @@ from evals.recorder.checks import StackValues, check_answer_key, check_values
 from evals.recorder.collect import write_evidence
 from evals.recorder.key import write_key
 from evals.recorder.outcome import NotRecorded
-from evals.split import KeptAside, Places
+from evals.split import MISSING, KeptAside, Places
 from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.errors import SourceError
 from pipeline_oncall_agent.gate import Gate, Refused
@@ -50,12 +51,29 @@ def home_of(incident_id: str, repo: Path, places: Places) -> Home:
     """The committed hashes decide, so a kept-aside recording cannot land in this public repo."""
     text = read_text(places.kept_aside, "kept_aside.json")
     if incident_id in parse(KeptAside, text, "kept_aside.json").hashes:
+        if not places.private.is_dir():
+            raise FormatError(MISSING)
         return Home(places.private / "recordings", one_folder_each=True)
     return Home(repo, one_folder_each=False)
 
 
 def clean_up(home: Home) -> None:
-    """Remove what a killed recording left."""
+    """Put back an older recording that a stopped one had moved away, and remove the rest. Its
+    ``changes.json`` may have no other copy. Stopped itself, it can run again."""
+    old = home.part / "old"
+    if home.one_folder_each:
+        for place in old.glob("*"):
+            if not home.of(place.name).exists():
+                place.rename(home.of(place.name))
+    for answers in (old / ANSWERS).glob("*"):
+        now, folder = home.root / ANSWERS / answers.name, INCIDENTS / answers.name
+        if now.exists():
+            continue  # The new recording is complete.
+        if (old / folder).exists():
+            if (home.root / folder).exists():
+                (home.root / folder).rename(home.part / "not_used")
+            (old / folder).rename(home.root / folder)
+        answers.rename(now)
     if home.part.exists():
         shutil.rmtree(home.part)
 
@@ -64,13 +82,15 @@ def record(
     entry: Entry,
     collectors: Collectors,
     stack: StackValues,
-    home: Home,
+    repo: Path,
+    places: Places,
     platform_version: str,
     waiting: Mapping[str, dt.date] | None = None,
 ) -> None:
     """Save the recording, or raise ``NotRecorded`` and leave an older one as it was."""
     if entry.scenario in RETIRED:
         raise ValueError("a retired incident is never recorded")
+    home = home_of(entry.incident_id, repo, places)
     clean_up(home)
     incident_id, new = entry.incident_id, home.part / "new"
     evidence, answers = new / INCIDENTS / incident_id / "evidence", new / ANSWERS / incident_id
@@ -114,13 +134,14 @@ def _save(new: Path, home: Home, incident_id: str) -> None:
     if home.one_folder_each:
         place = home.of(incident_id)
         if place.exists():
-            place.rename(old / "all")
+            place.rename(old / incident_id)
         new.rename(place)
         return
-    evidence, answers = (home.root / folder / incident_id for folder in (INCIDENTS, ANSWERS))
-    for name, place in (("answers", answers), ("evidence", evidence)):
-        place.parent.mkdir(parents=True, exist_ok=True)
-        if place.exists():
-            place.rename(old / name)
-    (new / INCIDENTS / incident_id).rename(evidence)
-    (new / ANSWERS / incident_id).rename(answers)
+    evidence, answers = INCIDENTS / incident_id, ANSWERS / incident_id
+    for folder in (answers, evidence):
+        for root in (old, home.root):
+            (root / folder).parent.mkdir(parents=True, exist_ok=True)
+        if (home.root / folder).exists():
+            (home.root / folder).rename(old / folder)
+    for folder in (evidence, answers):
+        (new / folder).rename(home.root / folder)

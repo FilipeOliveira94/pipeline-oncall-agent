@@ -55,13 +55,13 @@ Two examples are in [`tests/fixtures/`](../tests/fixtures/README.md).
 - **A log file has the name of its task or service and a number,** `dbt_build-2.log`, never anything from the data.
 - **A log line keeps its time** as a short Airflow record: `{"timestamp": "2026-12-20T05:41:02Z", "event": "dbt build started"}`. A line without a time is plain text.
 - **`lineage.jsonl` is empty** until POA-15 has a reader.
-- **It is saved whole or not at all.** The files are built in `.recording/` and moved at the end: the old answers go first and the new ones come last, because the runner takes an incident as recorded when its answers are there. The next recording removes what a stopped one left. An existing `changes.json` is kept.
+- **It is saved whole or not at all.** The files are built in `.recording/` and moved at the end: the old answers go first and the new ones come last, because the runner takes an incident as recorded when its answers are there. When a recording was stopped between the two, the next one first puts the older one back, so its `changes.json` is never lost.
 - **A kept-aside recording goes to `recordings/<id>/` in the private folder.** The ids in `evals/kept_aside.json` decide that, not whoever starts the command.
 
 | Check | Looks in every text of the evidence and the answers for |
 | --- | --- |
 | 1, values | Text that the redaction would still change. The stack's real passwords, also old ones, as they are, in an address, in base64 and inside JSON. Row values of that stack: every personal column, every business key, and every other column with more than 50 different values |
-| 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every error text of `evals/produce/`, read from the code. Parts of the commands and statements that the scripts send |
+| 2, answer key | The names that the simulator gives its defects, `odp-evaluation` and `planted.json`. The telling words of the [settings contract](#the-settings-of-each-failure). Every sentence in the code of `evals/produce/`, such as an error text, read from that code. Parts of the commands and statements that the scripts send |
 
 **Check 1 does not compare** values under 6 characters, dates, whole numbers that are neither personal nor a key, and any column with 50 or fewer different values that is neither personal nor a key (Filipe, 2027-01-01). They would match ordinary log lines. The name of a table or column in the manifest is not taken for a row value either. Only the redaction looks for all of these.
 

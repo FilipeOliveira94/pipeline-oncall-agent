@@ -1,10 +1,11 @@
 """Where a recording goes, a kill at each step, and what the command says about the questions."""
 
 import json
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
-from recorder_fixture import ID, an_entry, evidence, files, public, save, with_log
+from recorder_fixture import ID, an_entry, evidence, files, save, with_log
 from test_settings_contract import MARKER, entry, places, write  # noqa: F401
 
 from evals.catalogue import RETIRED, load_entry
@@ -12,7 +13,7 @@ from evals.incident_set import IncidentSet, build_set
 from evals.recorder import recording
 from evals.recorder.__main__ import main
 from evals.recorder.outcome import NotRecorded
-from evals.recorder.recording import Home, home_of
+from evals.recorder.recording import Home, clean_up, home_of
 from evals.split import MISSING, Places
 
 NEW = "Why is patrol coverage still old?"
@@ -25,8 +26,17 @@ def whole(root: Path) -> IncidentSet | None:
     return build_set([ID], root / "incidents", root / "evals/answers")
 
 
-def aside(root: Path) -> Home:
-    return Home(root, one_folder_each=True)
+def where(root: Path, kept_aside: bool) -> tuple[Path, Home]:
+    """The folder that has the incident and the answers, and the home it is in."""
+    if kept_aside:
+        return root / "recordings" / ID, Home(root / "recordings", one_folder_each=True)
+    return root, Home(root, one_folder_each=False)
+
+
+def write_changes(root: Path) -> None:
+    change = {"date": "2027-01-01", "reason": "A.", "before": {"question": "Why?"}}
+    text = json.dumps({"incident_id": ID, "changes": [change]})
+    (root / "evals/answers" / ID / "changes.json").write_text(text)
 
 
 class Kill(BaseException):
@@ -51,35 +61,66 @@ def kill_at(patch: pytest.MonkeyPatch, step: str, number: int = 1) -> None:
 STEPS = ["write_evidence", "write_key", "check_values", "check_answer_key", "build_set", "_save"]
 
 
-@pytest.mark.parametrize("home", [public, aside])
+MOVES = {(False, False): 2, (False, True): 4, (True, False): 1, (True, True): 2}
+
+
+@pytest.mark.parametrize("kept_aside", [False, True], ids=["public", "kept_aside"])
 @pytest.mark.parametrize("older", [False, True], ids=["first", "replaces"])
-@pytest.mark.parametrize("step", [*STEPS, *range(1, 6)])
+@pytest.mark.parametrize("step", [*STEPS, *range(1, 5)])
 def test_a_kill_never_leaves_half_a_recording(
-    tmp_path: Path, home, older: bool, step: str | int
+    tmp_path: Path, kept_aside: bool, older: bool, step: str | int
 ) -> None:
-    root = tmp_path if home is public else tmp_path / ID
-    save(tmp_path / "other", an_entry(question=NEW), with_log(evidence(), "one line more"))
-    new, old = whole(tmp_path / "other"), None
+    if isinstance(step, int) and step > MOVES[kept_aside, older]:
+        pytest.skip("there is no such move")
+    root, home = where(tmp_path, kept_aside)
+    new = {"found": with_log(evidence(), "one line more"), "kept_aside": kept_aside}
+    old = None
     if older:
-        save(tmp_path, home=home(tmp_path))
+        save(tmp_path, kept_aside=kept_aside)
+        write_changes(root)
         old = whole(root)
-        assert old and old != new
-    moves = {(public, False): 2, (public, True): 4, (aside, False): 1, (aside, True): 2}
-    again = {"found": with_log(evidence(), "one line more"), "home": home(tmp_path)}
+        assert old
     with pytest.MonkeyPatch.context() as patch:
         kill_at(patch, *(("move", step) if isinstance(step, int) else (step,)))
-        if isinstance(step, int) and step > moves[home, older]:
-            save(tmp_path, an_entry(question=NEW), **again)  # There is no such move.
-        else:
-            with pytest.raises(Kill):
-                save(tmp_path, an_entry(question=NEW), **again)
-            assert (tmp_path / ".recording").exists() or step == STEPS[0]
-            # The older one until the first move, and then none until the last one.
-            untouched = not isinstance(step, int) or step == 1
-            assert whole(root) == (old if untouched else None)
-    save(tmp_path, an_entry(question=NEW), **again)
-    assert whole(root) == new
-    assert not (tmp_path / ".recording").exists()
+        with pytest.raises(Kill):
+            save(tmp_path, an_entry(question=NEW), **new)
+    assert home.part.exists() or step == STEPS[0]
+    # The older one until the first move, and then none until the last one.
+    untouched = not isinstance(step, int) or step == 1
+    assert whole(root) == (old if untouched else None)
+    # The next start puts it back, also when a kill stops that in its turn.
+    for number in range(1, 4):
+        with pytest.MonkeyPatch.context() as patch, suppress(Kill):
+            kill_at(patch, "move", number)
+            clean_up(home)
+        assert whole(root) in (old, None)
+    clean_up(home)
+    assert whole(root) == old and not home.part.exists()
+    save(tmp_path, an_entry(question=NEW), **new)
+    found = whole(root)
+    assert found and found.incidents[0].question == NEW
+    assert len(found.incidents[0].changes) == older
+
+
+def test_a_move_that_fails_leaves_the_older_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for kept_aside in (False, True):
+        save(tmp_path, kept_aside=kept_aside)
+        root, _ = where(tmp_path, kept_aside)
+        write_changes(root)
+        before, real = files(tmp_path), Path.rename
+
+        def refused(self: Path, target: Path) -> Path:
+            if "new" in self.parts:
+                raise OSError("no space left")
+            return real(self, target)  # noqa: B023
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "rename", refused)
+            with pytest.raises(OSError, match="no space"):
+                save(tmp_path, an_entry(question=NEW), kept_aside=kept_aside)
+        assert files(tmp_path) == before
 
 
 def test_a_recording_that_fails_leaves_the_older_one(tmp_path: Path) -> None:
@@ -90,17 +131,6 @@ def test_a_recording_that_fails_leaves_the_older_one(tmp_path: Path) -> None:
     with pytest.raises(NotRecorded):
         save(tmp_path, an_entry(facts=facts))
     assert files(tmp_path) == before
-
-
-def test_why_an_answer_changed_stays_with_it(tmp_path: Path) -> None:
-    for home, root in ((public, tmp_path), (aside, tmp_path / ID)):
-        save(tmp_path, home=home(tmp_path))
-        change = {"date": "2027-01-01", "reason": "A.", "before": {"question": "Why?"}}
-        path = root / "evals/answers" / ID / "changes.json"
-        path.write_text(json.dumps({"incident_id": ID, "changes": [change]}))
-        before = path.read_bytes()
-        save(tmp_path, home=home(tmp_path))
-        assert path.read_bytes() == before
 
 
 def test_an_answer_that_the_runner_would_refuse_is_not_saved(tmp_path: Path) -> None:
@@ -120,13 +150,15 @@ def test_a_retired_incident_is_never_recorded(tmp_path: Path, number: int) -> No
 def test_the_committed_hashes_decide_where_it_goes(tmp_path: Path, places: Places) -> None:  # noqa: F811
     repo = tmp_path / "repo"
     for path in places.public.iterdir():
-        assert home_of(path.stem, repo, places) == public(repo)
-    for path in places.hidden.iterdir():
-        assert home_of(path.stem, repo, places) == aside(places.private / "recordings")
-    save(repo, home=aside(places.private / "recordings"))
-    assert not repo.exists()
-    assert all(f.startswith(f"recordings/{ID}/") or f.startswith("incidents/")
-               for f in files(places.private))  # fmt: skip
+        assert home_of(path.stem, repo, places) == where(repo, False)[1]
+    hidden = [path.stem for path in places.hidden.iterdir()]
+    for one in hidden:
+        assert home_of(one, repo, places) == where(places.private, True)[1]
+    save(tmp_path / "x", kept_aside=True)
+    assert all(name.startswith(f"recordings/{ID}/") for name in files(tmp_path / "x"))
+    places.private.rename(tmp_path / "moved")  # A missing private folder is not made.
+    with pytest.raises(ValueError, match=MISSING):
+        home_of(hidden[0], repo, places)
     places.kept_aside.unlink()
     with pytest.raises(ValueError, match="kept_aside.json"):
         home_of(ID, repo, places)
@@ -156,6 +188,9 @@ WRONG = {
     "Why is leakword old since 19 December?": "the question has a date",
     "Why is leakword old since December 19th?": "the question has a date",
     "Why is leakword old since the 1st of Dec.?": "the question has a date",
+    "Why is leakword old since December the 19th?": "the question has a date",
+    "Why is leakword old since 19-Dec?": "the question has a date",
+    "Why is leakword old since 19.12.2026?": "the question has a date",
     "Why is leakword old since 19/12?": "the question has a date",
     "Why did the drill leakword fail?": "the question or a fact has a word that tells",
 }

@@ -10,7 +10,8 @@ from platform_standin import Platform
 from evals.catalogue import Entry
 from evals.recorder.checks import Column, StackValues
 from evals.recorder.collect import WHOLE
-from evals.recorder.recording import Home, record
+from evals.recorder.recording import record
+from evals.split import Places
 from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.evidence import Evidence, load_evidence
 from pipeline_oncall_agent.gate import Gate
@@ -93,22 +94,30 @@ def collectors(found: Evidence | Platform, **more: Any) -> Collectors:
     return Collectors(platform.live(Gate(FIXTURES, ID)), WHOLE, **more)
 
 
-def public(root: Path) -> Home:
-    return Home(root, one_folder_each=False)
+def places_of(root: Path, *kept_aside: str) -> Places:
+    """A made-up split, beside ``root``, whose private folder is ``root``."""
+    ids = [*kept_aside, *(f"INC-{n:04x}" for n in range(0x5000, 0x500C))][:12]
+    file = root.with_name(f"{root.name}-kept-aside.json")
+    root.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"hashes": dict.fromkeys(ids, "0" * 64), "corrections": []}))
+    return Places(root / "incidents", file, root)
 
 
 def save(
     root: Path,
     entry: Entry | None = None,
     found: Evidence | Platform | Collectors | None = None,
-    **more: Any,
+    stack: StackValues = STACK,
+    kept_aside: bool = False,
 ) -> None:
-    """Record it into ``root``."""
+    """Record it into ``root``, as this repo or as the private folder."""
     entry = entry or an_entry()
     found = found or evidence(entry.incident_id)
     source = found if isinstance(found, Collectors) else collectors(found)
-    options = {"stack": STACK, "home": public(root), "platform_version": "0.5.0"} | more
-    record(entry, source, **options)
+    places = places_of(root, *([entry.incident_id] if kept_aside else []))
+    repo = root / "not_here" if kept_aside else root
+    record(entry, source, stack, repo, places, "0.5.0")
+    assert not (root / "not_here").exists()
 
 
 def files(root: Path) -> dict[str, bytes]:
