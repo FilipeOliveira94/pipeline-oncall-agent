@@ -20,7 +20,7 @@ from evals.rules import Rules, follows_and_is_the_same, rewritten
 from evals.split import MISSING, KeptAside, Places, main
 from pipeline_oncall_agent.schema import parse
 from tests.test_incident_split import MARKER, files, scenario
-from tests.test_settings_contract import SOUND
+from tests.test_settings_contract import SOUND, TASKS
 
 REPO = Path(__file__).parents[1]
 REASON = "The settings follow the public contract"
@@ -90,6 +90,8 @@ def places(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> Places:
                 "parameters": old_settings(number) if number <= 20 else {MARKER: MARKER},
             }
             raw["facts"][0]["searches"][0]["pattern"] = ODD_PATTERN
+            if raw["failing_task"]:
+                raw["failing_task"] = TASKS.get(number, raw["failing_task"])
     prepared = tmp_path / "scenarios.json"
     prepared.write_text(json.dumps(halves))
     (tmp_path / "evals").mkdir()
@@ -192,7 +194,7 @@ def test_a_good_run_is_complete(places: Places, capfd: pytest.CaptureFixture[str
         assert path.stat().st_mode & 0o077 == 0
 
     assert produce(["ready"], places) == 0
-    assert "kept-aside half follows the settings contract: yes" in capfd.readouterr().out
+    assert "the kept-aside half is ready: yes" in capfd.readouterr().out
     # As somebody types them: each gives the folder of the home, and says when it is missing.
     typed = [("-m", "evals.split", "check"), ("-m", "evals.produce", "ready")]
     assert [python(places, *command)[0] for command in typed] == [0, 0]

@@ -9,16 +9,17 @@ import warnings
 from collections.abc import Sequence
 
 from evals.catalogue import load_entry
+from evals.produce.batch import names_the_task
 from evals.produce.incident import Incidents, outcome
 from evals.produce.stack import LandingObjects, Stack, StackError
 from evals.produce.stream_lab import StreamLab
 from evals.settings import follows, settings_of
 from evals.split import MISSING, KeptAside, Places, real_places
-from pipeline_oncall_agent.schema import parse, read_text
+from pipeline_oncall_agent.schema import FormatError, parse, read_text
 
 
 def ready(places: Places) -> bool:
-    """Whether the entries follow the settings contract.
+    """Whether the entries follow the settings contract, and name the task that fails.
 
     The kept-aside half gets one answer for all 12. An answer per id, or a reason,
     would say something about an entry.
@@ -26,8 +27,12 @@ def ready(places: Places) -> bool:
     all_ok = True
     for path in sorted(places.public.iterdir()):
         try:
-            settings_of(load_entry(path))
-            print(f"{path.stem}: settings ok")
+            entry = load_entry(path)
+            settings_of(entry)
+            if not names_the_task(entry):
+                wrong = "failing_task: is not the one that the check wants"
+                raise FormatError(f"{entry.incident_id}: {wrong}")
+            print(f"{path.stem}: ready")
         except ValueError as error:  # A FormatError, or a file with the wrong name.
             all_ok = False
             print(f"failed: {error}")
@@ -35,7 +40,7 @@ def ready(places: Places) -> bool:
         print(f"failed: {MISSING}")
         return False
     hidden_ok = _hidden_follow(places)
-    print(f"the kept-aside half follows the settings contract: {'yes' if hidden_ok else 'no'}")
+    print(f"the kept-aside half is ready: {'yes' if hidden_ok else 'no'}")
     return all_ok and hidden_ok
 
 
@@ -47,8 +52,8 @@ def _hidden_follow(places: Places) -> bool:
             committed = parse(KeptAside, text, "kept_aside.json").hashes
             entries = [load_entry(path) for path in sorted(places.hidden.iterdir())]
             # A list, not a generator: a wrong first entry must not take less time.
-            all_follow = all([*map(follows, entries)])
-            return all_follow and {entry.incident_id for entry in entries} == set(committed)
+            all_ready = all([follows(entry) and names_the_task(entry) for entry in entries])
+            return all_ready and {entry.incident_id for entry in entries} == set(committed)
         except Exception:  # Whatever it is, it could say what an entry has.
             return False
 
@@ -61,7 +66,7 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.produce", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("ready", help="whether the entries follow the settings contract")
+    commands.add_parser("ready", help="whether the scripts can follow the entries")
     up = commands.add_parser("up", help="start a fresh throwaway stack")
     up.add_argument("--commit", default="origin/main", help="of the platform")
     commands.add_parser("down", help="remove the throwaway stack and its data")

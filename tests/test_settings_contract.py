@@ -174,9 +174,9 @@ def test_ready_answers_per_public_id_and_once_for_the_kept_aside_half(
 ) -> None:
     code, half, public = ready(places, capfd)
     assert code == 0
-    assert half == "the kept-aside half follows the settings contract: yes"
+    assert half == "the kept-aside half is ready: yes"
     assert len(public) == 12
-    assert all(line.endswith(": settings ok") for line in public)
+    assert all(line.endswith(": ready") for line in public)
 
 
 def test_ready_says_the_same_no_whatever_is_wrong_in_the_kept_aside_half(
@@ -195,7 +195,7 @@ def test_ready_says_the_same_no_whatever_is_wrong_in_the_kept_aside_half(
     for text in wrong:
         first.unlink() if text is None else first.write_text(text)
         code, half, public = ready(places, capfd)
-        assert (code, half) == (1, "the kept-aside half follows the settings contract: no")
+        assert (code, half) == (1, "the kept-aside half is ready: no")
         assert len(public) == 12
     # Python warns about this pattern, and the warning would show where it is odd.
     first.write_text(sound.replace('"pattern":"c"', '"pattern":"abc[[a]"'))
@@ -211,6 +211,33 @@ def test_ready_says_the_same_no_whatever_is_wrong_in_the_kept_aside_half(
     places.private.rmdir()
     code, last, public = ready(places, capfd)
     assert (code, last, len(public)) == (1, f"failed: {MISSING}", 12)
+
+
+BUILD, HOURLY = "transform_lakehouse.dbt_build", "telemetry_bronze_hourly.landing_report"
+# What ``check`` accepts as the failing task, beside none. The others do not look at it.
+TASKS = {
+    **{6: BUILD, 9: "ingest_bioguardia_ops.land_drop", 14: BUILD, 15: None, 16: BUILD},
+    **{17: "transform_lakehouse.bronze_checks", 18: "transform_lakehouse.silver_checks"},
+    **dict.fromkeys((10, 13, 19, 20), HOURLY),
+}
+
+
+@pytest.mark.parametrize("number", range(1, 21))
+def test_ready_wants_the_failing_task_that_the_check_accepts(
+    places: Places, capfd: pytest.CaptureFixture[str], number: int
+) -> None:
+    sound = entry(number, SOUND.get(number, {}), 5 if number % 2 else 6)
+    folder = places.public if number % 2 else places.hidden
+    others = {*TASKS.values(), None, f"{MARKER}.a_task"}
+    for task in others:
+        write(folder, sound.model_copy(update={"failing_task": task}))
+        fits = number not in TASKS or task in (None, TASKS[number])
+        code, half, public = ready(places, capfd)
+        assert code == (0 if fits else 1)
+        assert half.endswith("yes" if fits or number % 2 else "no")
+        wrong = f"failed: {sound.incident_id}: failing_task: is not the one that the check wants"
+        assert (wrong in public) == (not fits and number % 2 == 1)
+        assert len(public) == 12
 
 
 def test_ready_names_what_is_wrong_in_a_public_entry(

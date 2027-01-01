@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from evals.catalogue import Entry
 from evals.produce.batch import Keep, Note, _ended_as, _settings
 from evals.produce.files import FaultError, Objects
-from evals.produce.stream_lab import CLIENTS, HOURLY, KAFKA, REPORT, STREAM, StreamLab
+from evals.produce.stream_lab import CLIENTS, KAFKA, STREAM, StreamLab
 from evals.settings import LongStop, Outage, Stop
 
 HOUR = 3600
@@ -98,7 +98,7 @@ def confirm(fault: StreamFault, entry: Entry, lab: StreamLab, note: Note) -> Non
         raise FaultError("the hourly check has not run since")
     right = (found.state, found.tries, found.error) == ("failed", 1, "stream_stale")
     # A stored offset proves that the check itself logged in and read.
-    _ended_as(entry, right and found.stored, f"{HOURLY}.{REPORT}")
+    _ended_as(entry, right and found.stored)
 
 
 def put_back(fault: StreamFault, lab: StreamLab, note: Note) -> None:

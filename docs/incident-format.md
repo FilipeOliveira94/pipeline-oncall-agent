@@ -173,7 +173,7 @@ What `settings.parameters` holds. The contract is code, in [`settings.py`](../ev
 
 A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
 
-`uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
+`uv run python -m evals.produce ready` checks the names and forms, without a stack. Where the `check` of a scenario compares `failing_task` (6, 9, 10 and 13 to 20), it also wants the value that `check` accepts: that task or none. Otherwise a stream failure would be refused only after its hours. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
 ### Making a failure
 
