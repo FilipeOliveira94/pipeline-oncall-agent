@@ -270,8 +270,8 @@ In these, the value is known by its shape, so `<V>` is not any secret:
 92 G  got ' <V> and more
 ```
 
-- **Line 87** is a generated secret: 40 or more letters, digits, `-` and `_`, with both cases and a digit. It goes wherever it stands. The platform makes its Trino passwords so. About 1 in 1,000 of them has too few of one kind, and stays.
-- **Line 92** is for any value, with `'` or `"`, and holds for real data too. With a backtick the value stays.
+- **Line 87** is a generated secret, in any sentence or command: 40 or more letters, digits, `-` and `_` in a row, with at least 7 small letters, 7 capitals and a digit. Runs of 8 or more digits do not count, because names hold counters and dates. The platform makes its Trino passwords so, and about 1 in 1,000 of them has too few of one kind and stays.
+- **Line 92** is for any value, with `'` or `"`, and holds for real data too. The quote has to follow a blank or one of `= : ( [ { ,`. After another sign, at the start of a text, with a backtick, or with a backslash before the quote, the value stays: there the quote often closes a value. Filipe accepted the backtick with the plan. Accepting or refusing the other three is a decision on the PR of POA-48.
 - `pass=1234` stays, because a count looks the same.
 
 ### Forms that stay

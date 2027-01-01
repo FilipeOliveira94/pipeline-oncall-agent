@@ -160,7 +160,7 @@ def test_the_list_of_secret_forms_is_whole() -> None:
 
 @pytest.mark.parametrize("line", ANY_SECRET)
 def test_a_secret_directly_after_its_name_is_taken_out(line: str) -> None:
-    for secret in (*SECRETS, "it'hunter", '"it"hunter', "x&y=hunter"):
+    for secret in (*SECRETS, "it'hunter", '"it"hunter', "x&y=hunter", "7,hunter", "7)hunter"):
         for text in wrapped(line.replace("<X>", secret)):
             clean = redact(text)
             assert "[removed:" in clean and "hunter" not in clean and clean != "[removed:value]"
@@ -170,7 +170,8 @@ def test_a_secret_directly_after_its_name_is_taken_out(line: str) -> None:
 @pytest.mark.parametrize("number", SHAPES)
 def test_a_value_of_a_listed_shape_is_taken_out(number: str) -> None:
     value, line = SHAPES[number], dict(LISTED)[number]
-    for form in (line, line.replace("'", '"'), line.replace("' ", "'  ")):
+    forms = [line.replace("' ", quote) for quote in ("' ", '" ', "'  ", "'\t")]
+    for form in (*forms, line.replace("<V>", "run_20261220_<V>"), line.replace("got ", "got {")):
         for text in wrapped(form.replace("<V>", value)):
             clean = redact(text)
             assert "[removed:" in clean and redact(clean) == clean
@@ -274,6 +275,7 @@ WWW-Authenticate: Bearer realm=trino, Bearer authentication failed
     auth=HTTPBasicAuth(user, password), auth=(user, name), auth=None, self.auth = auth
 at x.BasicAuthentication.apply(BasicAuthentication.java:12), new BasicAuthentication()
 Silver 20/20, PASS=287. Then PASS=318 WARN=0, (PASS=5), pass=3, fail=0; PASS=4; and [PASS=6] PASS=7
+{"event": "Done. PASS=318", "level": "info"} Result{fail=0, pass=10}, done
 Node 1 sent a fetch response (sessionId=1503872, epoch=12), (sessionId=INVALID, epoch=INITIAL)
 trino-auth: secrets in /run/odp-trino, trino-auth-init: secrets copied, password_hash and password2 are columns
 Created GetTablesOperation with session=org.apache.spark.sql.SparkSession@1a2b3c4d, session: closed

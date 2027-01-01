@@ -58,7 +58,7 @@ _ROW_KEY = (
 )
 # The last part of a name says whether it holds a secret: `x.secret.key`, but not `business_key`.
 # `pass` with a number is a count in a dbt log, and `tokens` are counts of a model.
-_COUNT = r"\d+(?:[,;)]|[.:!\]}\"'\\`|]*(?:\s|\Z))"
+_COUNT = r"\d+[.,;:!)\]}\"'\\`|]*(?:\s|\Z)"
 _LABEL = (
     r"(?:password(?:\d{1,2}|_hash)?|passwd|passphrase|awsaccesskeyid|kaggle_key"
     # Kafka writes a number as `sessionId=`.
@@ -238,7 +238,7 @@ _QUOTE = re.compile(
     r"(?P<inner>(?:(?!(?P=escaped))[^\\]|\\{3}(?P=escaped)|\\(?!(?P=escaped)).)*)"
     r"\\?(?P=escaped)"
     r"|(?:\\{1,3}['\"]|['\"`])(?=\S).*\Z"
-    r"|(?<=[\s=:(\[,])['\"] ++(?=\S).*\Z)"  # Before a blank, only where a value can start.
+    r"|(?<=[\s=:(\[{,])['\"][ \t]++(?=\S).*\Z)"  # Before a blank, only where a value starts.
     r"|(?P<curly>“[^“”]{1,2000}”|‘(?:[^‘’]|’(?=\w)){1,2000}’)",
     re.DOTALL,
 )
@@ -348,10 +348,9 @@ def _token(found: re.Match[str]) -> str:
 
 
 def _generated(found: re.Match[str]) -> str:
-    small, capital, digit = (len(re.findall(k, found[0])) for k in ("[a-z]", "[A-Z]", "[0-9]"))
-    # A long run of digits is a counter or a time in a name.
-    is_random = min(small, capital) >= 7 and digit and not re.search("[0-9]{8}", found[0])
-    return "[removed:secret]" if is_random else found[0]
+    rest = re.sub("[0-9]{8,}", "", found[0])  # Not a counter or a date in a name.
+    small, capital, digit = (len(re.findall(kind, rest)) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
+    return "[removed:secret]" if min(small, capital) >= 7 and digit else found[0]
 
 
 def _quoted(found: re.Match[str]) -> str:
