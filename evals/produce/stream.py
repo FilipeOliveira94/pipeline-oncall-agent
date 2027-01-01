@@ -128,14 +128,17 @@ def _ready(lab: StreamLab) -> None:
 
 
 def _hold(fault: StreamFault, lab: StreamLab, note: Note, end: dt.datetime) -> None:
-    last = _now()
     while (now := _now()) < end:
-        if (now - last).total_seconds() > ASLEEP_SECONDS:
-            raise FaultError("the PC was asleep, so the hours are not the ones of the entry")
         if not fault.stays(lab, note):
             raise FaultError("the failure did not stay")
-        last = now
         _sleep(min(LOOK_SECONDS, (end - now).total_seconds()))
+        _refuse_sleep(now)
+    _refuse_sleep(end)  # It can also have slept before this, while the error was awaited.
+
+
+def _refuse_sleep(since: dt.datetime) -> None:
+    if (_now() - since).total_seconds() > ASLEEP_SECONDS:
+        raise FaultError("the PC was asleep, so the hours are not the ones of the entry")
 
 
 def _wait_for_error(fault: StreamFault, lab: StreamLab, note: Note) -> None:

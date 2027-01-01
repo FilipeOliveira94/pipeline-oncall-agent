@@ -26,6 +26,7 @@ SERVICES = (
     *("postgres", "minio", "trino"),
     *("airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"),
 )
+SCALE = "0.1"  # Of the simulator. The drops and the events have to be of the same world.
 STREAM_SERVICES = ("kafka", "bioguardia-telemetry", "telemetry-bronze")
 TRINO_MEMORY = "4g"  # Without a limit it sizes itself to the memory of the whole PC.
 HEALTHY_SECONDS = 180
@@ -153,7 +154,7 @@ class Stack:
     def generate(self, seed: int, first: str, last: str) -> None:
         """Publish the drops of these days. The seed goes only into the environment."""
         self.container("minio")
-        env = {"ODP_BIOGUARDIA_SEED": str(seed), "ODP_BIOGUARDIA_SCALE": "0.1"}
+        env = {"ODP_BIOGUARDIA_SEED": str(seed), "ODP_BIOGUARDIA_SCALE": SCALE}
         command = ("export", "generate", "--start", first, "--end", last, "--workers", "4")
         self._compose("run", "--rm", "-T", "bioguardia-ops-export", *command, env=env)
 
@@ -161,8 +162,11 @@ class Stack:
         """Kafka, its topics, the producer and the stream, beside a stack that is up."""
         store = (STORE_SERVICE, "python", "-m", "open_data_platform.lakehouse.medallion_build")
         self.execute(*store, "ensure-catalog", "--run-label", "stream-setup")
-        self.execute(STORE_SERVICE, "bash", "/opt/odp/spark/warm_ivy.sh", timeout=900)
-        env = {"ODP_BIOGUARDIA_SEED": str(seed)}
+        # The files are in the stack's folder. Without the group's right to write, which is
+        # the one of the host's user, `down` could not remove them.
+        warm = "umask 0002; exec bash /opt/odp/spark/warm_ivy.sh"
+        self.execute(STORE_SERVICE, "bash", "-c", warm, timeout=900)
+        env = {"ODP_BIOGUARDIA_SEED": str(seed), "ODP_BIOGUARDIA_SCALE": SCALE}
         self._compose("up", "-d", "--no-build", "--wait", *STREAM_SERVICES, env=env, timeout=900)
         for service in STREAM_SERVICES:
             self.container(service)
@@ -291,9 +295,10 @@ class Stack:
             archive.seek(0)
             with tarfile.open(fileobj=archive) as tar:
                 tar.extractall(platform, filter="data")
-        # Docker would create these as root.
+        # Docker would create these as root. The containers write with the host user's group.
         for name in ("data/raw", ".local/spark-ivy"):
             (platform / name).mkdir(parents=True, exist_ok=True)
+            (platform / name).chmod(0o775)
 
     def _write_settings(self) -> None:
         trino = self._trino_auth("setup")
@@ -345,7 +350,10 @@ class Stack:
             if ids:
                 self._docker(*command, *ids)
         if self.folder.exists():
-            shutil.rmtree(self.folder)
+            try:
+                shutil.rmtree(self.folder)
+            except OSError:
+                raise StackError("the stack is gone, but its folder cannot be removed") from None
 
     # --- Commands --------------------------------------------------------------------
 

@@ -65,8 +65,11 @@ def hourly_check(stack: Stack, lab: StreamLab) -> str:
 
 def is_neutral(lab: StreamLab, since: str) -> None:
     logs = lab._logs.read(f"task-logs/dag_id={HOURLY}/run_id={lab.report().run}/task_id={REPORT}/")
-    text = b"".join(logs.values()).decode() + lab._program(_SERVICE_LOG, since)
-    assert "service_log: " in text and "stream_stale" in text
+    service = lab._program(_SERVICE_LOG, since)
+    # No certain line in it: after SIGKILL, the log of the stream says nothing about its end.
+    assert len(service) > 1000
+    text = b"".join(logs.values()).decode() + service
+    assert "stream_stale" in text
     for line in sorted(set(re.findall(r"event=step_failed .*", text)))[:5]:
         note(line[:300])
     text = re.sub(r"odp-\d+-telemetry-[a-z]+", "", text)  # A Spark job's name, in good runs too.

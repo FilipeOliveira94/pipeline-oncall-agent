@@ -222,25 +222,46 @@ def test_another_error_of_the_stream_ends_the_start_early(
     assert lab.state() == before
 
 
-@pytest.mark.parametrize("number", STREAM_FAULTS)
-def test_a_failure_that_ends_by_itself_or_a_pc_that_slept_stops_the_start(
-    incidents: Incidents, lab: FakeStreamLab, number: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def at(lab: FakeStreamLab, when: str, act: Callable[[], Any], patch: pytest.MonkeyPatch) -> None:
+    """Something happens once, at this time of the stand-in's clock."""
+    left = [act]
+
     def sleep(seconds: float) -> None:
         lab.sleep(seconds)
-        if lab.time().hour == 12 and lab.time().minute == 30:
-            act()
+        if left and f"{lab.time():%H:%M:%S}" >= when:
+            left.pop()()
 
-    monkeypatch.setattr(stream, "_sleep", sleep)
+    patch.setattr(stream, "_sleep", sleep)
+
+
+@pytest.mark.parametrize("number", STREAM_FAULTS)
+@pytest.mark.parametrize(
+    ("when", "minutes"), [("12:30", 20), ("12:30", 240), ("11:05:10", 240)], ids=str
+)
+def test_a_pc_that_slept_stops_the_start(
+    incidents: Incidents,
+    lab: FakeStreamLab,
+    number: int,
+    when: str,
+    minutes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the middle, past the end of the hours, and while the error is awaited."""
+    at(lab, when, partial(lab.sleep, minutes * 60), monkeypatch)
     before = lab.state()
-    act: Any = partial(lab.sleep, 20 * 60)
     assert "asleep" in say(incidents, "start", number)
     assert lab.state() == before
-    lab.now_ = lab.now_.replace(hour=10, minute=50)
-    lab.read_at, lab.reports = lab.now_, lab.reports[:1]
+
+
+@pytest.mark.parametrize("number", STREAM_FAULTS)
+def test_a_failure_that_ends_by_itself_stops_the_start(
+    incidents: Incidents, lab: FakeStreamLab, number: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     act = partial(lab.start, KAFKA if number == 10 else STREAM)
     if number == 13:
         act = partial(setattr, lab, "open_sessions", 1)
+    at(lab, "12:30", act, monkeypatch)
+    before = lab.state()
     assert "did not stay" in say(incidents, "start", number)
     assert lab.state() == before
 

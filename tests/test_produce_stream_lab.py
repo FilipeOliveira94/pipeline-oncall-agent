@@ -157,11 +157,26 @@ def test_the_stream_starts_with_a_seed_that_is_in_no_argument(docker: Docker, fo
     Stack(docker, folder).start_stream(424242)
     first, second, up = docker.acted
     assert first[1:4] == second[1:4] == ("exec", "-i", "airflow-scheduler")
-    assert ("ensure-catalog" in first, "/opt/odp/spark/warm_ivy.sh" in second) == (True, True)
+    assert "ensure-catalog" in first
+    assert second[-1].startswith("umask 0002; ") and "/opt/odp/spark/warm_ivy.sh" in second[-1]
     assert up[-3:] == (KAFKA, "bioguardia-telemetry", STREAM)
     assert not any("424242" in word for command in docker.acted for word in command)
     sent = docker.environments[docker.commands.index(up)]
     assert sent["ODP_BIOGUARDIA_SEED"] == "424242"
+    Stack(docker, folder).generate(424242, "2026-12-01", "2026-12-02")
+    assert sent == docker.environments[-1]  # The same world as the one of the drops.
+
+
+def test_a_folder_that_cannot_be_removed_is_said_without_its_files(
+    docker: Docker, folder: Path
+) -> None:
+    (folder / "inner").mkdir()
+    (folder / "inner/a_file").touch()
+    (folder / "inner").chmod(0o500)
+    with pytest.raises(StackError, match="the stack is gone, but") as caught:
+        Stack(docker, folder).down()
+    (folder / "inner").chmod(0o700)
+    assert "a_file" not in str(caught.value)
 
 
 def test_the_drain_starts_nothing_else(docker: Docker, lab: StreamLab) -> None:
