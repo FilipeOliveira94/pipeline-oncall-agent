@@ -136,6 +136,8 @@ class FakeLab:
         return self.paused[dag]
 
     def unfinished(self, dag: str) -> dict[str, str]:
+        if self.dead:
+            raise ConnectionError(ROW)
         return self.waiting[dag]
 
     def set_paused(self, dag: str, paused: bool) -> None:
@@ -162,6 +164,8 @@ class FakeLab:
         return made
 
     def run_state(self, dag: str, run: str) -> str | None:
+        if self.dead:
+            raise ConnectionError(ROW)
         return self.states.get(run, "running")
 
     def runs_since(self, dag: str, since: str) -> list[str]:

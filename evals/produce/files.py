@@ -321,3 +321,18 @@ FAULTS: dict[int, Fault] = {
     7: _correction("rows", _with_fewer),
     8: _broken_file("ids", _empty_ids),
 }
+
+
+def _no_change(entry: Entry, store: Store) -> Objects:
+    _stack_answers(entry, store)
+    return {}
+
+
+def _stack_answers(entry: Entry, store: Store, now: dt.datetime | None = None) -> None:
+    store.read("none/")  # No object has this name.
+
+
+# For a healthy run. Without it, a kept-aside one would always print "failed", which tells
+# that it is healthy. It fails when the stack is down, as the others do, but not for a date
+# or a drop, which the entry may not have.
+NO_FAULT = Fault(_no_change, _stack_answers)

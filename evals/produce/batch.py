@@ -15,6 +15,7 @@ from typing import Any
 from evals.catalogue import Entry
 from evals.produce.files import FaultError, Objects, digest
 from evals.produce.lab import Lab, StatementEnded
+from evals.produce.stream_lab import HOURLY, REPORT
 from evals.settings import (
     BronzeCheck,
     LandingOutage,
@@ -28,7 +29,6 @@ from evals.settings import (
 
 REFRESH = "transform_lakehouse"
 BEFORE_BUILD = ("silver_checks", "stage_quarantine")  # After these, dbt is the next in Trino.
-BUILD = "dbt-build"
 TRIES = 3  # Of a task that writes. A check has one.
 STORE = "minio"
 HOLD_SECONDS = 90 * 60  # The longest wait for the step before the failure.
@@ -154,22 +154,39 @@ def _wait_until(true: Callable[[], bool], otherwise: str) -> None:
         _sleep(1)
 
 
-def _ended_as(entry: Entry, right: bool, task: str) -> None:
+def task_of(entry: Entry) -> str | None:
+    """The task that fails in this scenario, where the check looks at it."""
+    if entry.scenario == 9:
+        return f"{_landing(entry)[0]}.land_drop"
+    if entry.scenario in (17, 18):
+        return f"{REFRESH}.{_settings(entry, OpenCheck).layer}_checks"
+    if entry.scenario in (10, 13, 19, 20):
+        return f"{HOURLY}.{REPORT}"
+    return f"{REFRESH}.dbt_build" if entry.scenario in (6, 14, 16) else None
+
+
+def names_the_task(entry: Entry) -> bool:
+    task = task_of(entry)
+    if task is None and entry.scenario != 15:  # In 15 nothing may fail.
+        return True
+    return entry.failing_task in (None, task)
+
+
+def _ended_as(entry: Entry, right: bool) -> None:
     if not right:
         raise FaultError("the run did not end the way the entry says")
-    if entry.failing_task not in (None, task):
+    if not names_the_task(entry):
         raise FaultError("the entry names another task than the one that failed")
 
 
-def _failed(
-    entry: Entry, lab: Lab, run: str, error: str, step: str = BUILD, says: str = ""
-) -> None:
-    """Only this step failed, each time with this error."""
+def _failed(entry: Entry, lab: Lab, run: str, error: str, says: str = "") -> None:
+    """Only the step of the scenario's task failed, each time with this error."""
+    step = (task_of(entry) or "").removeprefix(f"{REFRESH}.").replace("_", "-")
     failed = [one for one in lab.steps(run) if one.status == "failed"]
     right = lab.run_state(REFRESH, run) == "failed" and {one.step for one in failed} == {step}
     right = right and {one.error for one in failed} == {error}
     right = right and all(re.search(says, one.message or "") for one in failed)
-    _ended_as(entry, right, f"{REFRESH}.{step.replace('-', '_')}")
+    _ended_as(entry, right)
 
 
 def _settings[T](entry: Entry, kind: type[T]) -> T:
@@ -293,10 +310,10 @@ def _start_store(lab: Lab, note: Note) -> None:
 
 
 def _landing_ended(entry: Entry, lab: Lab, run: str, note: Note) -> None:
-    dag, _ = _landing(entry)
-    land = lab.tasks(dag, run)["land_drop"]
+    dag, _, task = (task_of(entry) or "").partition(".")
+    land = lab.tasks(dag, run)[task]
     right = lab.run_state(dag, run) == "failed" and (land.state, land.tries) == ("failed", TRIES)
-    _ended_as(entry, right, f"{dag}.land_drop")
+    _ended_as(entry, right)
 
 
 # --- 14: Trino has a new password and its clients have the old one --------------------
@@ -355,7 +372,7 @@ def _other_sql(entry: Entry, lab: Lab) -> Objects:
 def _lost_rows(entry: Entry, lab: Lab, run: str, note: Note) -> None:
     """Fewer rows than the old SQL gives now: a new day can add more than the change drops."""
     settings, path = _settings(entry, ModelChange), _sql(entry)
-    _ended_as(entry, lab.run_state(REFRESH, run) == "success", "")
+    _ended_as(entry, lab.run_state(REFRESH, run) == "success")
     if not lab.good_builds(settings.schema_, settings.model, run):
         raise FaultError("no build has used the change yet")
     if lab.gold_waits():
@@ -443,7 +460,7 @@ def _check_ended(entry: Entry, lab: Lab, run: str, note: Note) -> None:
     settings = _settings(entry, OpenCheck)
     name = rf"{_source_of(lab, settings.table)}\.{settings.table}"
     says = rf"{settings.layer} checks failed for {name}(?![\w,])"
-    _failed(entry, lab, run, "check_failed", f"{settings.layer}-checks", says)
+    _failed(entry, lab, run, "check_failed", says)
 
 
 STEP_FAULTS: dict[int, StepFault] = {

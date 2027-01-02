@@ -57,9 +57,9 @@ def incidents(tmp_path: Path) -> Incidents:
 
 
 def complete(incidents: Incidents) -> Incidents:
-    """With a made-up script for each of the 18 that have none, so hidden ids are accepted."""
+    """With a made-up script for each one that needs the whole stack."""
     empty = Fault(lambda entry, store: {}, lambda entry, store, now: None)
-    faults = {**dict.fromkeys(set(range(1, 21)) - RETIRED, empty), **FAULTS}
+    faults = {**dict.fromkeys(set(range(1, 25)) - RETIRED, empty), **FAULTS}
     return Incidents(incidents.store, incidents.places, faults, incidents.saved)
 
 
@@ -148,8 +148,9 @@ def test_the_deadline_must_have_passed_by_the_hours_of_the_entry(incidents: Inci
 
 
 def test_an_incident_without_a_script_or_an_id_is_refused(incidents: Incidents) -> None:
-    for number in (20, 21):
-        assert "no script" in outcome(incidents, "start", f"{PUBLIC}{number:02x}")[1]
+    incomplete = complete(incidents)
+    del incomplete.faults[20]
+    assert "no script" in outcome(incomplete, "start", f"{PUBLIC}14")[1]
     assert outcome(incidents, "start", "INC-ffff")[1] == "refused: there is no such incident"
     assert MARKER not in outcome(incidents, "start", f"../{MARKER}")[1]
 
@@ -160,13 +161,13 @@ def test_a_kept_aside_id_is_refused_unread_until_all_scripts_exist(
 ) -> None:
     for path in incidents.places.hidden.iterdir():
         path.unlink()  # The answer cannot depend on what is not there.
-    for number in range(1, 13):
-        assert outcome(incidents, action, f"{HIDDEN}{number:02x}") == (False, f"refused: {NOT_YET}")
-    incomplete = complete(incidents)
-    del incomplete.faults[20]
-    assert outcome(incomplete, action, f"{HIDDEN}01") == (False, f"refused: {NOT_YET}")
-    # With all 18 it is accepted, and then its missing file is what fails.
-    assert len(complete(incidents).faults) == 18
+    for missing in (20, 21):  # A healthy run without one would always print "failed".
+        incomplete = complete(incidents)
+        del incomplete.faults[missing]
+        for number in range(1, 13):
+            answer = outcome(incomplete, action, f"{HIDDEN}{number:02x}")
+            assert answer == (False, f"refused: {NOT_YET}")
+    # With all of them it is accepted, and then its missing file is what fails.
     assert outcome(complete(incidents), action, f"{HIDDEN}01") == (False, f"{HIDDEN}01: failed")
     # Without the folder, only a public one works.
     shutil.rmtree(incidents.places.private)

@@ -198,17 +198,17 @@ What `settings.parameters` holds. The contract is code, in [`settings.py`](../ev
 
 A setting can end up in a file, a table or a log, so none may have a word that tells what was done, such as "injected".
 
-`uv run python -m evals.produce ready` checks the names and forms, without a stack. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
+`uv run python -m evals.produce ready` checks the names and forms, without a stack. Where the `check` of a scenario compares `failing_task` (6, 9, 10 and 13 to 20), it also wants the value that `check` accepts: that task or none. Otherwise a stream failure would be refused only after its hours. It does not check that a table, column, model or old text exists in the platform. It answers for each public id, and with one yes or no for the whole kept-aside half. After a "no", the thread that wrote the entries corrects them. Nobody changes the contract or the check to find out which entry it is.
 
 ### Making a failure
 
-The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures, scenarios 1 to 5, 7 and 8, and the ones of the batch steps, scenarios 6, 9 and 14 to 18. POA-34 adds the stream.
+The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throwaway stack of the platform. They have the file and delivery failures (scenarios 1 to 5, 7 and 8), the ones of the batch steps (6, 9 and 14 to 18) and the ones of the stream (10, 13, 19 and 20). A healthy run (21 to 24) has a script that changes nothing.
 
 | Command (`uv run python -m evals.produce …`) | Does |
 | --- | --- |
 | `up [--commit <commit>]` | Starts a fresh stack on a commit of the platform (default `origin/main`). Refuses while another stack of the platform runs |
 | `start <id>` | Makes the failure and checks that it took effect. For a defect that the simulator planted, it changes nothing and only checks. If it stops halfway, it undoes itself |
-| `check <id>` | Says whether the failure is in place, and no other problem in the same drops. In the batch steps, also whether the run ended the way the entry says |
+| `check <id>` | Says whether the failure is in place, and no other problem in the same drops. In the batch steps and the stream, also whether the run ended the way the entry says |
 | `undo <id>` | Puts back what `start` changed and compares the hashes |
 | `down` | Removes the stack and its data |
 
@@ -216,7 +216,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **Neutral traces.** Names, columns, manifests and commands say nothing about a failure that was made. `start` refuses a change with a telling word.
 - **One failure at a time.** The originals are saved outside the repo before the first change, so a killed `start` can be undone too.
 - **The export service must not run** (`bioguardia-ops-export` with `serve`). It would publish again a drop that has no `_SUCCESS`. The recorder publishes the days that it needs.
-- **Kept-aside ids are refused** with one fixed sentence, before the entry is opened, until every failure that is not retired has a script. From then on they print the id and `ok`, `failed` or `retired`. The reason and the saved originals go to the private folder. When that folder is missing, they are refused and the answer says so.
+- **A kept-aside id prints only** the id and `ok`, `failed` or `retired`. The reason, the note and the saved originals go to the private folder. When that folder is missing, the id is refused and the answer says so. "The kept-aside half on a stack" below says how to keep the answers from telling more.
 
 **In the batch steps.** Most of these failures happen between two tasks of one run. `start` holds the run there: it pauses the DAG while the task before the failure runs, waits for that task to end, makes the change and lets the run go on. The states of the run and its tasks do not show the hold, but the times do, a little: in the live run, the next task was queued 2 to 5 seconds after the held one, against 1 second or less where nothing was held. For scenario 9, that is without the minute that the test itself waits.
 
@@ -237,7 +237,31 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **Scenario 6 cannot use `species.species_id` or `zones.zone_id`.** Other contracts refer to these two, and the platform does not load a contract that refers to a field of another type.
 - **The scripts do not use `source_table`, `other_source` and `other_mart`.** Whoever records (POA-14) uses them to prepare the data around the failure.
 - **A log that the stack could not save.** While MinIO is down, the logs of the failed task are only in the scheduler's container.
-- **Nobody looks into the stack during a kept-aside failure.** The commands print only the id, but the containers, tables and files show what was done.
+
+**In the stream.** These failures last for the entry's hours, in real time. `start` returns when they have passed.
+
+| Scenario | What `start` changes | What `check` wants, beside the failed hourly check | What `undo` does |
+| --- | --- | --- | --- |
+| 10 | Kafka stops | Kafka is down since then, and the stream fails with `kafka_unavailable` | Starts Kafka |
+| 13 | PostgreSQL gets a new password. Airflow and Trino are created again with it. The stream keeps the old one, and its open sessions are closed | Airflow and Trino log in, the stream has no session and fails with `postgres_login` | Creates the stream again with the new password |
+| 19 | The stream is stopped with the signal of the entry | It is down since then, with the exit code of that signal | Starts the stream |
+| 20 | The topics get the entry's retention, in segments of a sixth of an hour. The stream is stopped for the entry's hours and started again | In at least one partition, the first event that Kafka has is past the next one that the stream needs, and the stream fails with `kafka_data_loss` | The steps of the platform's runbook: stop, the old retention, `drain --allow-data-loss`, start |
+
+- **The hourly check.** In all four, `check` wants that the newest run of `telemetry_bronze_hourly` started after the failure, failed once with `stream_stale` and stored its offsets, which proves that it logged in. It also wants that no other service was stopped or created again. In 10, 13 and 20, the stream and the producer may have started again by themselves.
+- **Before `start`:** the stream is up (`Stack.start_stream`, with the seed of the incident), it has read in the last 5 minutes, the newest hourly check succeeded and no run of any DAG is unfinished. `telemetry_bronze_hourly` is resumed. It has no catch-up and one active run, so a resume starts one run, for the last full hour. Each good hourly check also starts `telemetry_silver_hourly` and then `watershed_gold_hourly`, if those are resumed.
+- **The time it takes:** the entry's hours and about 1.5 to 2 hours more. `start` first waits for minute 5 to 40 of the hour, so that an outage of one hour has an hourly check in it. If the stream does not show the expected error within 10 minutes, `start` undoes itself. In 20 that error comes only after the hours. The PC must not sleep: a gap of more than 10 minutes ends the `start`.
+- **The day.** The producer and the hourly check use the real clock, so these failures happen on the day they are made. The scripts do not compare it with the entry's `export_date`. For a public incident, whoever records sets the day first, with `evals.split amend`. For the kept-aside half see below.
+- **The retention of 20 is a setting of the stack, and no evidence file shows it.** For a public incident, `start` prints it as read from Kafka: `<id>: ok, Kafka keeps events for 24 hours in segments of 10 minutes`. Whoever records writes it in the entry.
+- **After 20, Bronze has a gap** where the lost events were, also after `undo`. Do not record another incident of the stream's tables on that stack.
+- **`undo` ends when the stream has read again**, which can take up to 30 minutes after a long outage.
+- **A stream that fails again and again writes a lot.** With Kafka down for 20 minutes, the stream's log and the one of the hourly check had 21 million characters together. An outage of hours has many times that.
+
+**The kept-aside half on a stack.** The commands print only the id, but other things could tell what an incident is:
+
+- **The whole stack is ready before every kept-aside id**, with the stream and a good hourly check. On half a stack some kinds answer `failed` and others `ok`.
+- **The recorder (POA-14) runs this half in one go** and shows the results at the end, without times. A healthy run takes no time, a step minutes and the stream hours.
+- **The recorder sets the day of an entry by itself, in that run, and shows nothing about it.** Nobody amends the day of a kept-aside entry by hand: if only some got a new day, that would tell which ones are of the stream.
+- **Nobody looks into the stack during a kept-aside failure.** The containers, tables and files show what was done.
 
 ### The kept-aside half
 

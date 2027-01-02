@@ -14,28 +14,30 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from evals.catalogue import RETIRED, Entry, load_entry
-from evals.produce import files
-from evals.produce.batch import (
-    STEP_FAULTS,
-    Note,
-    StepFault,
-    carry_out,
-    confirm,
-    prepare,
-    put_back,
-)
+from evals.catalogue import HEALTHY_RUNS, RETIRED, Entry, load_entry
+from evals.produce import batch, files, stream
+from evals.produce.batch import STEP_FAULTS, Note, StepFault
 from evals.produce.files import SUCCESS, Fault, FaultError, Objects, Store, digest
 from evals.produce.lab import Lab
 from evals.produce.stack import StackError
+from evals.produce.stream import STREAM_FAULTS, StreamFault
 from evals.settings import CONTRACT, TELLING
 from evals.split import MISSING, KeptAside, Places
 from pipeline_oncall_agent.schema import FormatError, check_incident_id, parse, read_text
 
 NOT_YET = "kept-aside incidents are refused until every failure that is not retired has a script"
 SAVED = Path.home() / ".local/share/pipeline-oncall-agent/changes"
-FAULTS: dict[int, Fault | StepFault] = {**files.FAULTS, **STEP_FAULTS}
-NOTE = "note.json"  # Only a failure of a batch step has one.
+AnyFault = Fault | StepFault | StreamFault
+FAULTS: dict[int, AnyFault] = {
+    **files.FAULTS,
+    **STEP_FAULTS,
+    **STREAM_FAULTS,
+    **dict.fromkeys(HEALTHY_RUNS, files.NO_FAULT),
+}
+NEEDED = {*CONTRACT, *HEALTHY_RUNS} - RETIRED
+# The ones that change a running stack, and not only files of the bucket.
+COURSES = {StepFault: batch, StreamFault: stream}
+NOTE = "note.json"  # Only one of those has it.
 
 
 class Refused(RuntimeError):
@@ -50,20 +52,20 @@ class Retired(RuntimeError):
 class Incidents:
     store: Store
     places: Places  # No default: a test that forgot it would read the private folder.
-    faults: Mapping[int, Fault | StepFault] = field(default_factory=lambda: FAULTS)
+    faults: Mapping[int, AnyFault] = field(default_factory=lambda: FAULTS)
     saved: Path = SAVED
-    lab: Lab | None = None  # For the failures of the batch steps.
+    lab: Lab | None = None  # For a failure that changes a running stack.
 
     @property
     def private_saved(self) -> Path:
         return self.places.private / "changes"
 
     def is_hidden(self, incident_id: str) -> bool:
-        """From the committed ids. Refuses an unknown id, and a hidden one for now."""
+        """From the committed ids. Refuses an unknown id."""
         check_incident_id(incident_id)
         text = read_text(self.places.kept_aside, "kept_aside.json")
         if incident_id in parse(KeptAside, text, "kept_aside.json").hashes:
-            if not CONTRACT.keys() - RETIRED <= self.faults.keys():
+            if not NEEDED <= self.faults.keys():
                 raise Refused(NOT_YET)
             if not self.places.private.is_dir():
                 raise Refused(MISSING)  # The reason of a failure would have no place to go.
@@ -72,24 +74,26 @@ class Incidents:
             raise Refused("there is no such incident")
         return False
 
-    def start(self, incident_id: str) -> None:
+    def start(self, incident_id: str) -> str | None:
+        """What to add to the ok of a public incident, if anything."""
         entry, fault, saved = self._open(incident_id)
         if any(any(one.glob("INC-????")) for one in (self.saved, self.private_saved)):
             raise FaultError("a failure is in place already; undo it first")
-        if isinstance(fault, StepFault):
+        course = COURSES.get(type(fault))
+        if course:
             # The new text of a file is from the settings, which have no telling word.
-            note, changes = prepare(fault, entry, self._lab)
+            note, changes = course.prepare(fault, entry, self._lab)
             self._save(saved, self._lab.files, changes, note)
         else:
             changes = fault.change(entry, self.store)
             _refuse_telling(changes)
             self._save(saved, self.store, changes)
         try:
-            if isinstance(fault, StepFault):
-                carry_out(fault, entry, self._lab, note, changes, partial(_keep, saved))
-            else:
-                self.store.write(changes)
-                fault.check(entry, self.store, dt.datetime.now(dt.UTC))
+            if course:
+                keep = partial(_keep, saved)
+                return course.carry_out(fault, entry, self._lab, note, changes, keep)
+            self.store.write(changes)
+            return fault.check(entry, self.store, dt.datetime.now(dt.UTC))
         except BaseException:
             self._restore(saved)
             raise
@@ -98,8 +102,8 @@ class Incidents:
         entry, fault, saved = self._open(incident_id)
         if not saved.is_dir():
             raise FaultError("the failure was not started")
-        if isinstance(fault, StepFault):
-            confirm(fault, entry, self._lab, json.loads((saved / NOTE).read_text()))
+        if course := COURSES.get(type(fault)):
+            course.confirm(fault, entry, self._lab, json.loads((saved / NOTE).read_text()))
         else:
             fault.check(entry, self.store, dt.datetime.now(dt.UTC))
 
@@ -131,10 +135,10 @@ class Incidents:
             raise Retired
         return entry
 
-    def _open(self, incident_id: str) -> tuple[Entry, Fault | StepFault, Path]:
+    def _open(self, incident_id: str) -> tuple[Entry, AnyFault, Path]:
         saved, entry = self._folder(incident_id), self._entry(incident_id)
         if entry.scenario not in self.faults:
-            raise FaultError("there is no script for this incident yet, or it needs none")
+            raise FaultError("there is no script for this incident yet")
         return entry, self.faults[entry.scenario], saved
 
     def _save(self, saved: Path, store: Store, changes: Objects, note: Note | None = None) -> None:
@@ -156,7 +160,8 @@ class Incidents:
         store = self.store
         if (saved / NOTE).is_file():
             note, store = json.loads((saved / NOTE).read_text()), self._lab.files
-            put_back(self.faults[note["scenario"]], self._lab, note)
+            fault = self.faults[note["scenario"]]
+            COURSES[type(fault)].put_back(fault, self._lab, note)
         hashes: dict[str, str | None] = json.loads((saved / "objects.json").read_text())
         before: Objects = {
             key: (saved / str(number)).read_bytes() if known else None
@@ -204,7 +209,7 @@ def outcome(incidents: Incidents, action: str, incident_id: str) -> tuple[bool, 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # One about a pattern of the entry shows part of it.
-            actions[action](incident_id)
+            says = actions[action](incident_id)
     except Retired:
         return False, f"{incident_id}: retired"
     except (Exception, KeyboardInterrupt) as error:
@@ -214,7 +219,7 @@ def outcome(incidents: Incidents, action: str, incident_id: str) -> tuple[bool, 
         # Another kind of error could repeat a value of a file.
         known = isinstance(error, FaultError | FormatError | StackError)
         return False, f"{incident_id}: failed: {error if known else type(error).__name__}"
-    return True, f"{incident_id}: ok"
+    return True, f"{incident_id}: ok" + (f", {says}" if says and not hidden else "")
 
 
 def _keep_reason(private: Path, what: str, error: BaseException) -> None:
