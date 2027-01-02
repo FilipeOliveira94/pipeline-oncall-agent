@@ -315,7 +315,7 @@ class Collectors:
         result = self._result(found)
         shown = dict.fromkeys(str(record.fields["table"]) for record in result.items)
         cut = [name for name in names if name not in shown]
-        if further := picture.next_questions(shown, cut, direction):
+        if further := picture.next_questions(table, shown, cut, direction):
             note = self._clean(next_note(further))
             result = replace(result, left_out=(*result.left_out, note))
         return result
@@ -325,9 +325,9 @@ class Collectors:
         keys = self._backend.lineage_keys(dag_id, run_id)
         opened = Opened(self._events)
         records, notes = of_run(keys.items, run_id, opened)
-        missing = None if records else f"{NO_EVENT_OF_RUN}. {SILENT}"
-        notes = (*_gone(keys, opened), *notes)
-        return self._result(Found(records, len(records), notes, missing))
+        lost = _gone(keys, opened)
+        missing = None if records else "; ".join(lost) or f"{NO_EVENT_OF_RUN}. {SILENT}"
+        return self._result(Found(records, len(records), (*lost, *notes), missing))
 
     def _events(self, keys: Sequence[EventKey]) -> list[Row]:
         """A value in a run id is hard to recognise in the name of an event, where other characters
@@ -522,7 +522,7 @@ class Collectors:
 
 def _gone(keys: Found[EventKey], opened: Opened) -> list[str]:
     """The events that are not in the answer, and have to be."""
-    gone = f"{opened.gone:,} lineage events went away while they were read"
+    gone = f"{opened.gone:,} lineage events went away while they were read, or have another form"
     return [*keys.notes, *([gone] if opened.gone else [])]
 
 

@@ -12,21 +12,16 @@ from pathlib import Path
 
 import pytest
 from agent_fixture import write_incident
+from test_collectors_lineage import said
 
 from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.buckets import Buckets
-from pipeline_oncall_agent.collectors.items import Limits, Result
+from pipeline_oncall_agent.collectors.items import Limits
 from pipeline_oncall_agent.collectors.live import Live
 from pipeline_oncall_agent.collectors.recorded import Recorded
 from pipeline_oncall_agent.gate import Gate
 
 pytestmark = pytest.mark.integration
-
-
-def said(result: Result) -> str:
-    """Without ids and links, which are not the same in a recording."""
-    said = repr(([item.fields for item in result.items], result.left_out, result.missing))
-    return said.replace("the recording has", "MinIO has").replace(" of a Gold build", "")
 
 
 def test_a_recording_of_the_platform_gives_its_answers(tmp_path: Path) -> None:
@@ -47,7 +42,8 @@ def test_a_recording_of_the_platform_gives_its_answers(tmp_path: Path) -> None:
         answer = live.lineage(*question.split(":"))
         print(f"{question}: {len(default.items)} of {len(answer.items)} shown, {seconds:.1f} s")
         same = said(answer) == said(recorded.lineage(*question.split(":")))
-        assert answer.items and same, question
+        some = bool(answer.items)  # An assert on the items would print them.
+        assert some and same, question
     for run in sorted({(row.dag_id, row.run_id) for row in gate.evidence().lineage}):
         same = said(live.run_lineage(*run)) == said(recorded.run_lineage(*run))
         assert same, "a run has another answer in the recording"

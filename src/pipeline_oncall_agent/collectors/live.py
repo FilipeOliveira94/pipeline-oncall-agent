@@ -7,6 +7,7 @@ Each client asks the gate before each read.
 import datetime as dt
 import re
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
 from urllib.parse import quote, urlencode
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
@@ -26,6 +27,7 @@ from pipeline_oncall_agent.gate import (
     lineage_event,
     manifest_nodes,
 )
+from pipeline_oncall_agent.schema import FormatError
 
 TASK_LOGS = "odp-airflow-logs/task-logs"
 SERVICE_LOGS = "odp-service-logs"
@@ -157,17 +159,20 @@ class Live:
             names, others = self._buckets.names(f"{LINEAGE}{one}")
         except NoBucket:  # The first step that writes an event makes it.
             names, others = [], 0
+        keys = [_event_key(parts) for name in names if (parts := re.fullmatch(LINEAGE_EVENT, name))]
+        others += len(names) - len(keys)  # Such as an object with the name of a folder.
         notes = (f"{others:,} other objects beside the lineage events",) if others else ()
-        missing = None if names else "MinIO has no lineage event"
-        return Found([_event_key(name) for name in names], len(names), notes, missing)
+        return Found(keys, len(keys), notes, None if keys else "MinIO has no lineage event")
 
     def lineage_events(self, keys: Sequence[EventKey]) -> list[Row]:
         rows = []
         for key in keys:
             name = f"{LINEAGE}{key.id.removeprefix('lineage:')}.json"
             if (text := self._buckets.text(name)) is not None:
-                event = lineage_event(text, key.attempt.isoformat())
-                rows.append(Row(key.id, f"s3://{name}", event))
+                # One event of another form must not take the others away. It counts as not read.
+                with suppress(FormatError):
+                    event = lineage_event(text, key.attempt.isoformat())
+                    rows.append(Row(key.id, f"s3://{name}", event))
         return rows
 
     def absent_tables(self) -> tuple[str, ...]:
@@ -208,10 +213,10 @@ class Live:
         return f"{self._airflow.address}/dags/{quote(run.dag_id)}/runs/{quote(run.run_id)}"
 
 
-def _event_key(name: str) -> EventKey:
-    parts: dict[str, str | None] = re.fullmatch(LINEAGE_EVENT, name).groupdict()
+def _event_key(name: re.Match[str]) -> EventKey:
+    parts = name.groupdict()
     attempt, number = dt.datetime.fromisoformat(parts.pop("attempt")), int(parts.pop("number"))
-    id_ = f"lineage:{name.removeprefix(LINEAGE).removesuffix('.json')}"
+    id_ = f"lineage:{name[0].removeprefix(LINEAGE).removesuffix('.json')}"
     return EventKey(id=id_, attempt=attempt, number=number, **parts)
 
 

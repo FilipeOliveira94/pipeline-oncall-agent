@@ -82,6 +82,11 @@ def _current[T](ends: Sequence[T], kind: Callable[[T], str]) -> list[T]:
     return [*good[-1:], ends[-1]]
 
 
+def _in_order(name: str) -> list[object]:
+    """Version 10 of a delivery comes after version 9."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"([0-9]+)", name)]
+
+
 def _base(name: str) -> str:
     """A raw dataset without the delivery. Any other name has none."""
     return re.sub(f"{DELIVERY}$", "", name)
@@ -90,9 +95,11 @@ def _base(name: str) -> str:
 def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
     """The events that say what each table is made from, oldest first.
 
-    The current ones of each dataset of each step, and the landings of what these have read."""
+    The current ones of each dataset of each step, the landings of what these have read, and a
+    later failure of a whole step: a rejected manifest or a stopped landing has no other event."""
+    keys = told(keys)
     of: dict[tuple[str | None, str | None], dict[str, list[EventKey]]] = defaultdict(dict)
-    ends = [key for key in told(keys) if key.dataset]
+    ends = [key for key in keys if key.dataset]
     for key in ends:
         of[key.source_id, key.dataset].setdefault(key.step, []).append(key)
     now = [
@@ -110,7 +117,7 @@ def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
             if name != _base(name):
                 wanted[_base(name)].add(name)
     for dataset, deliveries in wanted.items():
-        newest = set(sorted(deliveries)[-_MOST_DELIVERIES:])
+        newest = set(sorted(deliveries, key=_in_order)[-_MOST_DELIVERIES:])
         _, source_id, name = dataset.split("/")
         steps = of.get((source_id, name), {})
         for key in reversed([key for step in landings for key in steps.get(step, ())]):
@@ -121,7 +128,15 @@ def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
                     used.add(row.id)
                     if row.data.event_type == "COMPLETE":
                         newest -= set(row.data.outputs)
-    return [opened.rows[key.id] for key in ends if key.id in used]
+    shown = [(key.attempt, opened.rows[key.id]) for key in keys if key.id in used]
+    last = {_base(name): attempt for attempt, row in shown for name in row.data.outputs}
+    for key in keys:
+        if key.dataset is None and key.event_type == "FAIL":
+            for row in opened.get([key]):
+                names = {_base(name) for name in row.data.outputs}
+                if any(name not in last or last[name] < key.attempt for name in names):
+                    used.add(row.id)
+    return [opened.rows[key.id] for key in keys if key.id in used]
 
 
 def _from_files(event: LineageEvent) -> bool:
@@ -140,6 +155,8 @@ class Picture:
         for name, ends in self.events.items():
             if "/" not in name:  # Two steps or DAGs can write the same table.
                 self.events[name] = _current(ends, lambda row: row.data.event_type)
+            else:  # A whole step may have failed for another dataset since this one landed.
+                self.events[name] = [row for row in ends if row.data.dataset or row is ends[-1]]
         by_id = {row.data.unique_id: row.data for row in nodes}
         self.nodes: dict[str, list[Row]] = defaultdict(list)
         for row in nodes:
@@ -151,7 +168,8 @@ class Picture:
             self.reads[name] = list(dict.fromkeys(parents))
         for name, ends in self.events.items():
             inputs = [_base(i) for row in ends for i in row.data.inputs if i != NOT_A_NAME]
-            self.reads[name] = list(dict.fromkeys(inputs))
+            if inputs or name not in self.reads:
+                self.reads[name] = list(dict.fromkeys(inputs))
 
     def knows(self, table: str) -> bool:
         return table in self.reads or any(table in names for names in self.reads.values())
@@ -162,29 +180,43 @@ class Picture:
         near = sorted((steps, name) for name, steps in found.items())
         records: dict[str, Record] = {}
         for steps, name in near:
-            for row in self.events.get(name, [])[::-1] or self.nodes.get(name, []):
-                about = self._about(name, row, found if direction == "downstream" else None)
+            rows = self.events.get(name, [])[::-1]
+            named = any(row.data.inputs for row in rows)
+            if not rows or (self.reads[name] and not named):  # The manifest knows more.
+                rows = [*rows, *self.nodes.get(name, [])]
+            for row in rows:
+                about = self._about(name, row, found, direction == "downstream")
                 fields = {"table": name, "distance": steps, **about}
                 if name == table and (columns := self._columns(name)):
                     fields["columns"] = columns
                 records.setdefault(row.id, Record(row.id, row.link, fields))
         return list(records.values()), self._notes(table, direction, [name for _, name in near])
 
-    def next_questions(self, shown: Collection[str], cut: Collection[str], way: str) -> list[str]:
-        """The tables shown, whose own answer has what was cut from this one."""
-        if way == "upstream":
-            return [name for name in shown if set(cut).intersection(self.reads.get(name, ()))]
-        above = {parent for name in cut for parent in self.reads.get(name, ())}
-        return [name for name in shown if name in above]
+    def next_questions(
+        self, table: str, shown: Collection[str], cut: Collection[str], way: str
+    ) -> list[str]:
+        """The tables whose own answer has what was cut from this one: the ones shown that are
+        beside it, and what was cut right beside the table asked about."""
+        near = {name: self._beside(name, way) for name in (table, *shown)}
+        further = [name for name in shown if name != table and near[name].intersection(cut)]
+        return [*further, *(name for name in cut if name in near[table])]
 
-    def _about(self, name: str, row: Row, only: Collection[str] | None) -> dict[str, object]:
+    def _beside(self, name: str, way: str) -> set[str]:
+        if way == "upstream":
+            return set(self.reads.get(name, ()))
+        return {reader for reader, parents in self.reads.items() if name in parents}
+
+    def _about(
+        self, name: str, row: Row, found: Collection[str], downstream: bool
+    ) -> dict[str, object]:
+        only = found if downstream else None
         if isinstance(row.data, ManifestNode):
             return {"from": "manifest", "reads": _among(self.reads[name], only)}
         event: LineageEvent = row.data
         fields = event.model_dump(mode="json", include={"event_type", "event_time", "run_id"})
         if event.event_type == "FAIL":
             fields["error_type"] = event.error_type
-        if others := [_base(other) for other in event.outputs if _base(other) != name]:
+        if others := [o for o in map(_base, event.outputs) if o != name and o in found]:
             fields["also_writes"] = others
         return {"from": "event", "reads": short(_among(event.inputs, only)), **fields}
 
@@ -196,13 +228,18 @@ class Picture:
         if direction == "downstream":
             notes.append("what else these tables read")
         silent = [name for name in names if name not in self.events and _is_written(name)]
-        unknown = [name for name in silent if not self._is_built(name)]
+        unknown = [
+            name
+            for name in names
+            if _is_written(name) and not self.reads.get(name) and not self._is_built(name)
+        ]
         if self.events and (built := [name for name in silent if name not in unknown]):
             notes.append(f"{_some(built)}: no event writes them, so they are from the manifest")
         if unknown and (direction == "upstream" or table in unknown):
             unknown = unknown if direction == "upstream" else [table]
             notes.append(f"{_some(unknown)}: what these are made from is not known")
-        return notes + event_notes(row.data for name in names for row in self.events.get(name, ()))
+        once = {row.id: row.data for name in names for row in self.events.get(name, ())}
+        return notes + event_notes(once.values())
 
     def _is_built(self, name: str) -> bool:
         return any(row.data.resource_type != "source" for row in self.nodes.get(name, ()))
@@ -237,9 +274,9 @@ def _among(names: Iterable[str], only: Collection[str] | None) -> list[str]:
     return [name for name in names if only is None or _base(name) in only]
 
 
-def _some(names: Sequence[str]) -> str:
-    more = len(names) - _MOST_NAMES
-    return ", ".join(names[:_MOST_NAMES]) + (f" and {more:,} more" if more > 0 else "")
+def _some(names: Sequence[str], most: int = _MOST_NAMES) -> str:
+    more = len(names) - most
+    return ", ".join(names[:most]) + (f" and {more:,} more" if more > 0 else "")
 
 
 def short(names: Iterable[str]) -> list[str]:
@@ -250,7 +287,8 @@ def short(names: Iterable[str]) -> list[str]:
     shown: list[str] = []
     for base, all_ in of.items():
         if len(all_) > _MOST_DELIVERIES and "/" in base:
-            first, last = (name.removeprefix(f"{base}/") for name in (min(all_), max(all_)))
+            all_.sort(key=_in_order)
+            first, last = (name.removeprefix(f"{base}/") for name in (all_[0], all_[-1]))
             shown.append(f"{base}: {len(all_):,} deliveries, {first} to {last}")
         else:
             shown += all_
@@ -269,7 +307,7 @@ def event_notes(events: Iterable[LineageEvent]) -> list[str]:
 
 
 def next_note(names: Sequence[str]) -> str:
-    return f"the far end. To go on, ask about one of these: {', '.join(names[:_MOST_NEXT])}"
+    return f"the far end. To go on, ask about one of these: {_some(names, _MOST_NEXT)}"
 
 
 def of_run(keys: Iterable[EventKey], run_id: str, opened: Opened) -> tuple[list[Record], list[str]]:

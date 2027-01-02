@@ -101,30 +101,35 @@ NODES = [
 ]
 
 
+FILES, RAWS = [file("patrols"), file("zones")], [raw("patrols"), raw("zones")]
+DROP = FILES[0].replace("patrols.csv.gz", "_manifest.json")
+RAW_ZONES = "raw/bioguardia_ops/zones"
+
+
+def said(result: Result) -> str:
+    """Without ids and links, which are not the same in a recording."""
+    text = repr(([item.fields for item in result.items], result.left_out, result.missing))
+    return text.replace("the recording has", "MinIO has").replace(" of a Gold build", "")
+
+
 class Both:
     """The same events as a recording and on the live platform."""
 
-    def __init__(self, root: Path, events: list, nodes: list, limits: Limits | None = None) -> None:
+    def __init__(self, root: Path, events: list, nodes: list) -> None:
         shutil.rmtree(root / "incidents", ignore_errors=True)
         shutil.copytree(FIXTURES / "incidents", root / "incidents")
         folder = root / "incidents" / ONE / "evidence"
         for name, rows in (("lineage", events), ("manifest_nodes", nodes)):
             (folder / f"{name}.jsonl").write_text("".join(f"{json.dumps(r)}\n" for r in rows))
         gate = Gate(root, ONE)
-        self.recorded = Collectors(Recorded(gate), limits)
+        self.recorded = Collectors(Recorded(gate))
         self.platform = Platform(gate.evidence())
-        self.live = Collectors(self.platform.live(gate), limits)
+        self.live = Collectors(self.platform.live(gate))
 
     def ask(self, ask: Callable[[Collectors], Result]) -> Result:
         """The recorded answer, which has to be the live one too."""
         recorded, live = ask(self.recorded), ask(self.live)
-        assert [item.fields for item in recorded.items] == [item.fields for item in live.items]
-
-        def words(result: Result) -> str:
-            text = repr((result.left_out, result.missing))
-            return text.replace("the recording has", "MinIO has").replace(" of a Gold build", "")
-
-        assert words(recorded) == words(live)
+        assert said(recorded) == said(live)
         for result in (recorded, live):
             assert len({item.id for item in result.items}) == len(result.items)
         return recorded
@@ -132,7 +137,7 @@ class Both:
 
 @pytest.fixture
 def both(tmp_path: Path) -> Callable[..., Both]:
-    return lambda events=CHAIN, nodes=NODES, limits=None: Both(tmp_path, events, nodes, limits)
+    return lambda events=CHAIN, nodes=NODES: Both(tmp_path, events, nodes)
 
 
 def shown(result: Result, *names: str) -> list[tuple[object, ...]]:
@@ -228,13 +233,32 @@ def test_the_landings_of_what_bronze_read_and_the_newest_one(both) -> None:
         ("COMPLETE", [file("zones", 12)]),
     ]
     # A full rebuild reads all of them: a number, and the landings of the newest three.
-    whole = built("bronze", "zones", *(raw("zones", day) for day in range(11, 20)), hour=21)
-    result = both([*days, whole], []).ask(asked)
-    first, last = (raw("zones", day).split("zones/")[1] for day in (11, 19))
+    nine = range(4, 13)  # Version 10 comes after 9.
+    whole = built("bronze", "zones", *(raw("zones", 19, n) for n in nine), hour=21)
+    result = both([*(landing("zones", 19, n, hour=n) for n in nine), whole], []).ask(asked)
+    first, last = (raw("zones", 19, n).split("zones/")[1] for n in (4, 12))
     assert shown(result, "reads") == [
         ([f"raw/bioguardia_ops/zones: 9 deliveries, {first} to {last}"],),
-        *(([file("zones", day)],) for day in (19, 18, 17)),
+        *(([file("zones", 19, n)],) for n in (12, 11, 10)),
     ]
+
+
+def test_a_later_failure_that_only_the_step_tells(both) -> None:
+    drop = {"dag_id": OPS, "outputs": [raw("patrols", 20), raw("zones", 20)]}
+    rejected = event("wait-for-drop", 20, error_type="input_rejected", inputs=[DROP], **drop)
+    stopped = event("land-drop", 21, error_type="terminated", inputs=FILES, **drop)
+    good = [RAW_ZONES, "COMPLETE", [file("zones")]]
+    for failed, inputs in ((rejected, [DROP]), (stopped, FILES)):
+        for asked in (RAW_ZONES, table("bronze", "zones")):
+            result = both([*CHAIN, failed], []).ask(lambda c, a=asked: c.lineage(a, "upstream"))
+            ends = [list(one) for one in shown(result, "table", "event_type", "reads")]
+            assert ends[-2:] == [[RAW_ZONES, "FAIL", inputs], good]
+            assert "also_writes" not in result.items[-2].fields  # Patrols are not in this answer.
+    # Of two only the later one, and none once the drop has landed.
+    for more, errors in (([], ["terminated", None]), ([landing("zones", 20, hour=22)], [None] * 2)):
+        found = both([*CHAIN, rejected, stopped, *more], [])
+        result = found.ask(lambda c: c.lineage(RAW_ZONES, "upstream"))
+        assert [item.fields.get("error_type") for item in result.items] == errors
 
 
 def test_live_opens_only_what_it_shows(both) -> None:
@@ -247,8 +271,7 @@ def test_live_opens_only_what_it_shows(both) -> None:
 
 # One run
 
-FILES, RAWS = [file("patrols"), file("zones")], [raw("patrols"), raw("zones")]
-DROP = FILES[0].replace("patrols.csv.gz", "_manifest.json")
+
 TYPE_2 = [table("silver", "devices_scd2"), table("silver", "zones_scd2")]
 
 
@@ -343,6 +366,12 @@ def test_without_a_manifest_the_events_still_answer(both) -> None:
     # A table that is only read, and one that nobody names.
     only = found.ask(lambda c: c.lineage(table("silver", "telemetry"), "upstream"))
     assert only.items == () and only.missing.startswith("nothing says what this table is")
+    # What a failure does not name, the manifest may.
+    failed = both([gold(MART, error_type="terminated")])
+    result = failed.ask(lambda c: c.lineage(MART, "upstream"))
+    assert shown(result, "table", "from")[:3] == [
+        (MART, "event"), (MART, "manifest"), (table("silver", "patrols"), "manifest"),
+    ]  # fmt: skip
     below = found.ask(lambda c: c.lineage(table("silver", "telemetry"), "downstream"))
     assert shown(below, "table") == [(MART,)]
     assert found.ask(lambda c: c.lineage("a.b", "upstream")).items == ()
@@ -386,9 +415,11 @@ def test_what_is_lost_or_odd_is_counted_and_stops_a_recording(both, tmp_path: Pa
     with pytest.raises(LookupError, match="^1 other objects beside"):
         record(found)
 
-    odd = both([*CHAIN, gold(COVERAGE, MART, "not_a_name", outputs=[COVERAGE, "not_a_name"])])
+    patrols = landing("patrols", outputs=[*CHAIN[0]["outputs"], "not_a_name"], hour=4)
+    written = [COVERAGE, "not_a_name"]
+    odd = both([*CHAIN, patrols, gold(COVERAGE, MART, "not_a_name", outputs=written)])
     result = odd.ask(lambda c: c.lineage(COVERAGE, "upstream"))
-    assert "2 inputs or outputs whose name has an unknown form" in result.left_out
+    assert "3 inputs or outputs whose name has an unknown form" in result.left_out
     # It is no table, so nothing is made from it.
     assert "not_a_name" not in repr(result.left_out)
     assert odd.ask(lambda c: c.lineage("not_a_name", "upstream")).missing.startswith("no lineage")
@@ -410,7 +441,20 @@ def test_an_event_that_goes_away_while_it_is_read(both, monkeypatch) -> None:
 
     monkeypatch.setattr(backend._buckets, "names", late)
     notes = found.live.lineage(MART, "upstream").left_out
-    assert notes[0] == "1 lineage events went away while they were read"
+    assert notes[0].startswith("1 lineage events went away while they were read")
+
+
+def test_an_event_of_another_form_is_counted_and_the_others_stay(both) -> None:
+    found = both()
+    [name] = [name for name in found.platform.objects if "silver.bioguardia" in name]
+    found.platform.objects |= {name: b"{}", LINEAGE: b""}  # And an object named like the folder.
+    result = found.live.lineage(MART, "upstream")
+    assert len(result.items) == 3 and "1 lineage events went" in result.left_out[1]
+    assert result.left_out[0] == "1 other objects beside the lineage events"
+    # A run whose events cannot be read is not one without events.
+    found = both([event("bronze", 5)])
+    found.platform.objects |= {k: b"{}" for k in found.platform.objects if LINEAGE in k}
+    assert "1 lineage events went" in found.live.run_lineage(TRANSFORM, RUN).missing
 
 
 def test_a_direction_is_one_of_two() -> None:
@@ -440,7 +484,7 @@ def reached(ask: Callable[[str], Result], start: str) -> tuple[str, int]:
         asked.add(one := waiting.pop())
         result = ask(one)
         text += repr(result.items)
-        further = [n for n in result.left_out if "To go on, ask about one of these: " in n]
+        further = [n.split(" and ")[0] for n in result.left_out if "To go on, ask about" in n]
         for note in further:
             waiting += [
                 n for n in note.split("these: ")[1].split(", ") if n not in asked | {*waiting}
@@ -457,6 +501,14 @@ def test_the_files_of_the_widest_walk_are_reached(both) -> None:
     cut = [name for name in files if name not in first]
     text, questions = reached(lambda name: found.live.lineage(name, "upstream"), MART)
     assert cut and questions <= 1 + len(cut) and all(name in text for name in files)
+
+
+def test_what_is_cut_right_beside_the_table_is_a_question_of_its_own(both) -> None:
+    names = [f"s.t{n}" for n in range(10, 70)]
+    found = both([gold(name, "s.top") for name in names] + [gold("s.low", *names)], [])
+    for asked, way in (("s.low", "upstream"), ("s.top", "downstream")):
+        note = found.recorded.lineage(asked, way).left_out[-1]
+        assert asked not in note and "one of these: s.t" in note
 
 
 def test_a_cut_answer_goes_on_downwards_too(both) -> None:
@@ -487,7 +539,7 @@ def test_random_graphs_of_events_and_manifest(both) -> None:
         by_event = {name for name in names if draw.random() < 0.5}
         events = [gold(name, *reads[name]) for name in names if name in by_event]
         # What the manifest says of a table with an event is not used.
-        nodes = [node(n, *(reads[n] if n not in by_event else names)) for n in names]
+        nodes = [node(n, *(names if n in by_event and reads[n] else reads[n])) for n in names]
         found = both(events, nodes)
         for direction in ("upstream", "downstream"):
             slow = {names[0]: 0}
