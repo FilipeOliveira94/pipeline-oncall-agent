@@ -123,11 +123,12 @@ def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
     landings = {row.data.step for row in rows if _from_files(row.data)}
     wanted: dict[str, set[str]] = defaultdict(set)
     for row in rows:
-        for name in row.data.inputs if row.data.outputs else ():
-            if name != _base(name):
-                wanted[_base(name)].add(name)
-    for dataset, deliveries in wanted.items():
-        newest = set(sorted(deliveries, key=_in_order)[-_MOST_DELIVERIES:])
+        # The newest of each run, or a failed one would hide what the table is made from.
+        read = sorted(row.data.inputs if row.data.outputs else (), key=_in_order)
+        for dataset in {_base(name) for name in read if name != _base(name)}:
+            deliveries = [name for name in read if name.startswith(f"{dataset}/")]
+            wanted[dataset].update(deliveries[-_MOST_DELIVERIES:])
+    for dataset, newest in wanted.items():
         _, source_id, name = dataset.split("/")
         steps = of.get((source_id, name), {})
         for key in reversed([key for step in landings for key in steps.get(step, ())]):
