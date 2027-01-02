@@ -153,6 +153,8 @@ class FakeStreamLab(FakeLab):
         self._change("drained")
         assert STREAM not in self.up  # It holds the lock on the checkpoints.
         self.saved = dict.fromkeys(self.saved, self.sent)
+        self.now_ += MINUTE
+        self.read_at = self.now_  # It writes progress files too.
 
     # --- The database's password -------------------------------------------------------
 

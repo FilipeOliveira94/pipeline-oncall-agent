@@ -107,8 +107,8 @@ def put_back(fault: StreamFault, lab: StreamLab, note: Note) -> None:
     """
     if "made" not in note:
         return
-    since = _now()
     fault.undo(lab, note)
+    since = _now()  # Not earlier: a drain writes progress too.
     _wait_until(lambda: _read_since(lab, since), RESUME_SECONDS, "the stream does not read again")
 
 

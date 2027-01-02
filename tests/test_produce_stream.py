@@ -337,6 +337,16 @@ def test_a_start_killed_right_after_the_retention_changed_can_be_undone(
     assert lab.state() == before
 
 
+def test_what_the_drain_read_is_not_the_stream_that_reads_again(
+    incidents: Incidents, lab: FakeStreamLab
+) -> None:
+    started(incidents, lab, 20)
+    lab.error = "spark_catalog"  # The stream fails again, after a good drain.
+    assert "does not read again" in say(incidents, "undo", 20)
+    lab.error = None
+    assert say(incidents, "undo", 20) == "ok"
+
+
 def test_the_signal_is_the_one_of_the_entry(incidents: Incidents, lab: FakeStreamLab) -> None:
     write(incidents.places.public, entry(19, {"stopped_hours": 2, "signal": "SIGKILL"}))
     started(incidents, lab, 19)
