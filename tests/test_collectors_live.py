@@ -553,7 +553,7 @@ def test_findings_are_counted_and_an_odd_text_stays_behind(platform: Platform) -
     odd += [{"source_dataset": "Maria Silva"}, {"reason": None}]
     rows = [finding(daily, check_name="c", **(code | more)) for more in ({}, {}, *odd)]
     platform.trino.fill(daily, finding(daily), rows)
-    platform.trino.fill(stream, finding(stream), [finding(stream, issue_class="d", **code)])
+    platform.trino.fill(stream, finding(stream), [finding(stream, check_name="d", **code)])
     result = Collectors(platform.live(gate())).finding_counts()
     fields = ("check", "reason", "table", "date", "count")
     assert [tuple(item.fields[name] for name in fields) for item in result.items] == [
@@ -567,6 +567,35 @@ def test_findings_are_counted_and_an_odd_text_stays_behind(platform: Platform) -
     assert not re.search(r"STF|Maria|CANARY", repr(result))
     asked = " ".join(statement for statement, _ in platform.trino.statements)
     assert not re.search(r"business_key|detail|field|finding_id|\*(?!\))", asked)
+
+
+def _stream_counts(platform: Platform, *changes: dict[str, str]) -> Result:
+    """The stream table alone has one row for each change."""
+    stream = "bioguardia_reconciliation.fct_bioguardia_stream_findings"
+    base = {"check_name": "r2_stream", "reason": "not_streamed"}
+    rows = [finding(stream, **(base | change)) for change in changes]
+    platform.trino.fill(stream, finding(stream), rows)
+    return Collectors(platform.live(gate())).finding_counts("bioguardia_telemetry")
+
+
+def test_a_finding_about_the_whole_stream_keeps_its_text(platform: Platform) -> None:
+    whole = {"source_dataset": "bioguardia_telemetry"}
+    result = _stream_counts(platform, whole, whole, whole | {"utc_date": "2026-12-17"})
+    fields = ("check", "reason", "table", "date", "count")
+    assert [tuple(item.fields[name] for name in fields) for item in result.items] == [
+        ("r2_stream", "not_streamed", "bioguardia_telemetry", "2026-12-18", 2),
+        ("r2_stream", "not_streamed", "bioguardia_telemetry", "2026-12-17", 1),
+    ]
+    assert result.left_out == ()
+
+
+def test_another_text_without_a_schema_stays_behind(platform: Platform) -> None:
+    odd = ("bioguardia_ops", "bioguardia_telemetry_x", "x_bioguardia_telemetry", "gateway")
+    changes = [{"source_dataset": text} for text in (*odd, "bioguardia_telemetry\n", "STF-0000123")]
+    result = _stream_counts(platform, *changes)
+    # A finding without a table's name can be of any table, so it is only counted in the note.
+    assert result.items == ()
+    assert result.left_out == ("the text of 6 findings that is not a plain code",)
 
 
 def test_a_text_of_a_model_is_a_parameter_and_never_a_part_of_a_statement(platform) -> None:

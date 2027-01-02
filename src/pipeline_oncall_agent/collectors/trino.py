@@ -22,13 +22,13 @@ from pipeline_oncall_agent.gate import Gate, Source
 from pipeline_oncall_agent.schema import parse
 
 CATALOG = "iceberg_readonly"
-# The other tables have an `issue_class` and no date.
+# The finding tables not listed here have an `issue_class` and no date.
 _CHECK_AND_DATE = {
     "bioguardia_reconciliation.fct_bioguardia_reconciliation_findings": (
         "check_name",
         "export_date",
     ),
-    "bioguardia_reconciliation.fct_bioguardia_stream_findings": ("issue_class", "utc_date"),
+    "bioguardia_reconciliation.fct_bioguardia_stream_findings": ("check_name", "utc_date"),
 }
 _NOT_THERE = {"TABLE_NOT_FOUND", "SCHEMA_NOT_FOUND"}
 _LONGEST = 120  # Seconds for one statement, with its waiting.
