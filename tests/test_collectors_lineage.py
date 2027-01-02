@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import random
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -218,6 +219,16 @@ def test_the_last_good_event_stands_beside_a_later_failure(both) -> None:
     assert shown(found, *fields) == [(silver, "COMPLETE", None, good)]
 
 
+def test_a_run_that_had_nothing_to_write_does_not_hide_the_last_one_that_did(both) -> None:
+    bronze = table("bronze", "zones")
+    empty = built("bronze", "zones", raw("zones", 20), hour=6, outputs=[])
+    failed = [built("bronze", "zones", hour=hour, error_type="x") for hour in (7, 8)]
+    for more, kinds in (([empty], ["COMPLETE"]), ([empty, *failed], ["FAIL", "COMPLETE"])):
+        result = both([*CHAIN, *more]).ask(lambda c: c.lineage(bronze, "upstream"))
+        assert [i.fields["event_type"] for i in result.items if i.fields["distance"] == 0] == kinds
+        assert result.items[-1].fields["table"] == RAW_ZONES
+
+
 def test_the_landings_of_what_bronze_read_and_the_newest_one(both) -> None:
     days = [landing("zones", day, hour=day - 10) for day in range(11, 20)]
     refused = landing("zones", 19, 2, hour=20, error_type="input_rejected")
@@ -279,7 +290,7 @@ TYPE_2 = [table("silver", "devices_scd2"), table("silver", "zones_scd2")]
     ("step", "inputs", "outputs", "error", "note"),
     [
         ("land-drop", FILES[:1], RAWS[:1], "input_rejected", None),
-        ("land-drop", FILES, RAWS, "terminated", None),
+        ("land-drop", FILES, RAWS, "terminated", "which input is for which output"),
         ("wait-for-drop", [DROP], [], "drop_overdue", None),
         ("bronze", RAWS[:1], [table("bronze", "patrols")], "spark_error", None),
         ("silver-checks", [table("silver", "patrols")], [], "check_failed", None),
@@ -367,11 +378,12 @@ def test_without_a_manifest_the_events_still_answer(both) -> None:
     only = found.ask(lambda c: c.lineage(table("silver", "telemetry"), "upstream"))
     assert only.items == () and only.missing.startswith("nothing says what this table is")
     # What a failure does not name, the manifest may.
-    failed = both([gold(MART, error_type="terminated")])
-    result = failed.ask(lambda c: c.lineage(MART, "upstream"))
-    assert shown(result, "table", "from")[:3] == [
-        (MART, "event"), (MART, "manifest"), (table("silver", "patrols"), "manifest"),
-    ]  # fmt: skip
+    for inputs in ([], ["not_a_name"]):
+        failed = both([gold(MART, *inputs, error_type="terminated")])
+        result = failed.ask(lambda c: c.lineage(MART, "upstream"))
+        assert shown(result, "table", "from")[:3] == [
+            (MART, "event"), (MART, "manifest"), (table("silver", "patrols"), "manifest"),
+        ]  # fmt: skip
     below = found.ask(lambda c: c.lineage(table("silver", "telemetry"), "downstream"))
     assert shown(below, "table") == [(MART,)]
     assert found.ask(lambda c: c.lineage("a.b", "upstream")).items == ()
@@ -447,10 +459,11 @@ def test_an_event_that_goes_away_while_it_is_read(both, monkeypatch) -> None:
 def test_an_event_of_another_form_is_counted_and_the_others_stay(both) -> None:
     found = both()
     [name] = [name for name in found.platform.objects if "silver.bioguardia" in name]
-    found.platform.objects |= {name: b"{}", LINEAGE: b""}  # And an object named like the folder.
+    # And an object named like the folder, and one with a time that no clock shows.
+    found.platform.objects |= {name: b"{}", LINEAGE: b"", re.sub("T..:", "T99:", name): b"{}"}
     result = found.live.lineage(MART, "upstream")
     assert len(result.items) == 3 and "1 lineage events went" in result.left_out[1]
-    assert result.left_out[0] == "1 other objects beside the lineage events"
+    assert result.left_out[0] == "2 other objects beside the lineage events"
     # A run whose events cannot be read is not one without events.
     found = both([event("bronze", 5)])
     found.platform.objects |= {k: b"{}" for k in found.platform.objects if LINEAGE in k}

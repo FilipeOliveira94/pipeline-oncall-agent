@@ -159,7 +159,7 @@ class Live:
             names, others = self._buckets.names(f"{LINEAGE}{one}")
         except NoBucket:  # The first step that writes an event makes it.
             names, others = [], 0
-        keys = [_event_key(parts) for name in names if (parts := re.fullmatch(LINEAGE_EVENT, name))]
+        keys = [key for name in names if (key := _event_key(name))]
         others += len(names) - len(keys)  # Such as an object with the name of a folder.
         notes = (f"{others:,} other objects beside the lineage events",) if others else ()
         return Found(keys, len(keys), notes, None if keys else "MinIO has no lineage event")
@@ -213,11 +213,18 @@ class Live:
         return f"{self._airflow.address}/dags/{quote(run.dag_id)}/runs/{quote(run.run_id)}"
 
 
-def _event_key(name: re.Match[str]) -> EventKey:
-    parts = name.groupdict()
-    attempt, number = dt.datetime.fromisoformat(parts.pop("attempt")), int(parts.pop("number"))
-    id_ = f"lineage:{name[0].removeprefix(LINEAGE).removesuffix('.json')}"
-    return EventKey(id=id_, attempt=attempt, number=number, **parts)
+def _event_key(name: str) -> EventKey | None:
+    """None for a folder, and for a time that no clock shows."""
+    found = re.fullmatch(LINEAGE_EVENT, name)
+    if found is None:
+        return None
+    parts = found.groupdict()
+    try:
+        attempt = dt.datetime.fromisoformat(parts.pop("attempt"))
+    except ValueError:
+        return None
+    id_ = f"lineage:{name.removeprefix(LINEAGE).removesuffix('.json')}"
+    return EventKey(id=id_, attempt=attempt, number=int(parts.pop("number")), **parts)
 
 
 def _task_log(source: TaskSource) -> str:

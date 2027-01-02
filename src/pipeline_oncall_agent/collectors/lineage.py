@@ -76,10 +76,26 @@ class Opened:
         return [self.rows[key.id] for key in keys if key.id in self.rows]
 
 
-def _current[T](ends: Sequence[T], kind: Callable[[T], str]) -> list[T]:
-    """The newest end, and the last good one when it failed: a failure may name fewer inputs."""
-    good = [end for end in ends[:-1] if kind(end) != "FAIL"] if kind(ends[-1]) == "FAIL" else []
-    return [*good[-1:], ends[-1]]
+def _latest(ends: Sequence[EventKey], opened: Opened) -> list[Row]:
+    """The newest end, and the last one that wrote when this one failed or had nothing to write:
+    a failure may name fewer inputs."""
+    rows: list[Row] = []
+    for key in reversed(ends):
+        if rows and key.event_type == "FAIL":
+            continue
+        for row in opened.get([key]):
+            wrote = key.event_type != "FAIL" and row.data.outputs
+            if wrote or not rows:
+                rows.append(row)
+            if wrote:
+                return rows
+    return rows
+
+
+def _current(ends: Sequence[Row]) -> list[Row]:
+    """The same for rows that all name the table."""
+    good = [end for end in ends[:-1] if end.data.event_type != "FAIL"]
+    return [*(good[-1:] if ends[-1].data.event_type == "FAIL" else []), ends[-1]]
 
 
 def _in_order(name: str) -> list[object]:
@@ -102,13 +118,7 @@ def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
     ends = [key for key in keys if key.dataset]
     for key in ends:
         of[key.source_id, key.dataset].setdefault(key.step, []).append(key)
-    now = [
-        key
-        for steps in of.values()
-        for one in steps.values()
-        for key in _current(one, lambda key: key.event_type)
-    ]
-    rows = opened.get(now)
+    rows = [row for steps in of.values() for one in steps.values() for row in _latest(one, opened)]
     used = {row.id for row in rows}
     landings = {row.data.step for row in rows if _from_files(row.data)}
     wanted: dict[str, set[str]] = defaultdict(set)
@@ -154,7 +164,7 @@ class Picture:
                     self.events[name].append(row)
         for name, ends in self.events.items():
             if "/" not in name:  # Two steps or DAGs can write the same table.
-                self.events[name] = _current(ends, lambda row: row.data.event_type)
+                self.events[name] = _current(ends)
             else:  # A whole step may have failed for another dataset since this one landed.
                 self.events[name] = [row for row in ends if row.data.dataset or row is ends[-1]]
         by_id = {row.data.unique_id: row.data for row in nodes}
@@ -181,7 +191,7 @@ class Picture:
         records: dict[str, Record] = {}
         for steps, name in near:
             rows = self.events.get(name, [])[::-1]
-            named = any(row.data.inputs for row in rows)
+            named = any(name != NOT_A_NAME for row in rows for name in row.data.inputs)
             if not rows or (self.reads[name] and not named):  # The manifest knows more.
                 rows = [*rows, *self.nodes.get(name, [])]
             for row in rows:
@@ -303,6 +313,12 @@ def event_notes(events: Iterable[LineageEvent]) -> list[str]:
         notes.append(f"{odd:,} inputs or outputs whose name has an unknown form")
     if any((event.step, event.event_type) == ("silver-scd2", "FAIL") for event in events):
         notes.append(_ALL_WAITING)
+    whole = {e.step for e in events if not e.dataset and min(len(e.inputs), len(e.outputs)) > 1}
+    if whole:
+        notes.append(
+            f"which input is for which output in the failed {', '.join(sorted(whole))}: its event "
+            "names them for the whole step"
+        )
     return notes
 
 
