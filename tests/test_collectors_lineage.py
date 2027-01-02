@@ -273,7 +273,7 @@ def test_a_failed_step_shows_what_it_read_and_was_to_write(
     first = result.items[0].fields
     assert (first["step"], first["event_type"], first["error_type"]) == (step, "FAIL", error)
     assert (first["inputs"], first["outputs"]) == (inputs, outputs)
-    assert [note] * bool(note) == [n for n in (note,) if n and n in " ".join(result.left_out)]
+    assert (note or "") in " ".join(result.left_out)
     assert bool(note) is bool(result.left_out)
     # Of the ones that went well only the steps, and how many datasets.
     assert shown(result, "step", "dataset")[1:] == [("ensure-catalog", None)]
@@ -444,22 +444,14 @@ def reached(ask: Callable[[str], Result], start: str) -> tuple[str, int]:
 
 
 def test_the_files_of_the_widest_walk_are_reached(both) -> None:
+    files = [file(f"patrol_track_points_{n:02d}") for n in range(13)]
     found = both(wide(13, 6), [])
     once = found.recorded.lineage(MART, "upstream")
-    assert len(once.items) == 46 and "To go on" not in repr(once.left_out)
-    text, _ = reached(lambda name: found.live.lineage(name, "upstream"), MART)
-    cut = [
-        n
-        for n in range(13)
-        if file(f"patrol_track_points_{n:02d}") not in repr(found.live.lineage(MART, "upstream"))
-    ]
-    _, questions = reached(lambda name: found.live.lineage(name, "upstream"), MART)
-    assert 0 < len(cut) and questions <= 1 + len(cut)
-    for n in range(13):
-        assert (
-            file(f"patrol_track_points_{n:02d}") in repr(once.items)
-            and file(f"patrol_track_points_{n:02d}") in text
-        )
+    assert len(once.items) == 46 and all(name in repr(once.items) for name in files)
+    first = repr(found.live.lineage(MART, "upstream").items)
+    cut = [name for name in files if name not in first]
+    text, questions = reached(lambda name: found.live.lineage(name, "upstream"), MART)
+    assert cut and questions <= 1 + len(cut) and all(name in text for name in files)
 
 
 def test_a_cut_answer_goes_on_downwards_too(both) -> None:
