@@ -64,6 +64,7 @@ With the plan of POA-34, approved by Filipe on 2027-01-01:
 - **The recorder runs the kept-aside half in one go,** and shows the results at the end without times, because the time of a `start` tells the kind of failure.
 - **The scripts do not compare the day of a stream failure with the entry.** Whoever records sets the day of a public entry first. For the kept-aside half the recorder does it by itself and shows nothing, because a correction by hand of only some entries would tell which ones they are.
 - **The agent does not see the shortened retention of 20.** No evidence file has a place for it. The script reports it, and the entry and the published report say it.
+- **All four ran on a real stack on 2027-01-01 and 02,** with an "hour" of 20 minutes and without the wait for minute 5 to 40. Both signals of 19 were tried. That run found that Compose refuses to create the stream again by itself, because Kafka is in another profile. The commands now name all profiles.
 
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 

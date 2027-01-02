@@ -254,6 +254,7 @@ The scripts in [`evals/produce/`](../evals/produce/) repeat a failure on a throw
 - **The retention of 20 is a setting of the stack, and no evidence file shows it.** For a public incident, `start` prints it as read from Kafka: `<id>: ok, Kafka keeps events for 24 hours in segments of 10 minutes`. Whoever records writes it in the entry.
 - **After 20, Bronze has a gap** where the lost events were, also after `undo`. Do not record another incident of the stream's tables on that stack.
 - **`undo` ends when the stream has read again**, which can take up to 30 minutes after a long outage.
+- **A stream that fails again and again writes a lot.** With Kafka down for 20 minutes, the stream's log and the one of the hourly check had 21 million characters together. An outage of hours has many times that.
 
 **The kept-aside half on a stack.** The commands print only the id, but other things could tell what an incident is:
 
