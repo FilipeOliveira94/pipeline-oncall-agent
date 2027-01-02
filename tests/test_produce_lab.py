@@ -89,8 +89,12 @@ def methods(kind: type) -> set[str]:
 def test_the_stand_in_has_the_questions_and_changes_of_the_lab() -> None:
     assert methods(Lab) == set(CALLS) <= methods(FakeLab)
     for name in CALLS:
-        real, fake = (inspect.signature(getattr(kind, name)) for kind in (Lab, FakeLab))
-        assert list(real.parameters) == list(fake.parameters), name
+        real, fake = signatures(Lab, FakeLab, name)
+        assert real == fake, name
+
+
+def signatures(real: type, fake: type, name: str) -> list[list[str]]:
+    return [list(inspect.signature(getattr(kind, name)).parameters) for kind in (real, fake)]
 
 
 @pytest.mark.parametrize("how", [*REAL, *WRONG])

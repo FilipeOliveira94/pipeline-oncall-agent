@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -75,8 +76,8 @@ def _watch_memory(done: threading.Event, least: list[int]) -> None:
             return
 
 
-@pytest.fixture(scope="module")
-def stack() -> Iterator[Stack]:
+@contextmanager
+def watched_stack() -> Iterator[Stack]:
     # A last look at the platform's other stacks, which have no turn now. Other projects come
     # and go by themselves: for them there is the guard, with tests of its own.
     platform = ("--filter", "name=odp", "--filter", "name=open-data-platform")
@@ -92,8 +93,6 @@ def stack() -> Iterator[Stack]:
     try:
         watch.start()
         note("the stack is up")
-        made.generate(SEED, "2026-12-01", "2026-12-04")
-        note("four days of drops are there")
         yield made
     finally:
         done.set()
@@ -104,6 +103,14 @@ def stack() -> Iterator[Stack]:
         assert not docker(*command, "--filter", f"label=com.docker.compose.project={PROJECT}")
 
 
+@pytest.fixture(scope="module")
+def stack() -> Iterator[Stack]:
+    with watched_stack() as made:
+        made.generate(SEED, "2026-12-01", "2026-12-04")
+        note("four days of drops are there")
+        yield made
+
+
 @pytest.fixture
 def lab(stack: Stack) -> Lab:
     return PatientLab(stack)
@@ -112,9 +119,12 @@ def lab(stack: Stack) -> Lab:
 class Case:
     """One incident on the stack: its commands, its run and its log."""
 
-    def __init__(self, stack: Stack, lab: Lab, folder: Path, number: int, day: int) -> None:
+    def __init__(
+        self, stack: Stack, lab: Lab, folder: Path, number: int, day: int, **parameters: Any
+    ) -> None:
         places = Places(folder / "incidents", folder / "kept_aside.json", folder / "private")
-        subject = entry(number, PARAMETERS[number], day=str(dt.date(2026, 12, day)))
+        settings = parameters or PARAMETERS[number]
+        subject = entry(number, settings, day=str(dt.date(2026, 12, day)))
         write(places.public, subject)
         hashes = {f"INC-{number:04x}": "0" * 64 for number in range(12)}
         places.kept_aside.write_text(json.dumps({"hashes": hashes, "corrections": []}))
@@ -125,7 +135,7 @@ class Case:
         began = time.monotonic()
         line = outcome(self.incidents, action, self.id)[1]
         note(f"scenario {self.number}: {action}: {line} ({time.monotonic() - began:.0f} s)")
-        assert line.endswith(": ok")
+        assert line.startswith(f"{self.id}: ok")
 
     def fails_as_it_should(self, dag: str, before: str, after: str) -> None:
         """Start, the end of the run, check, a neutral log, undo. Prints the gap."""

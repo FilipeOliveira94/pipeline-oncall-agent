@@ -48,7 +48,7 @@ With the plan of POA-5, also approved by Filipe on 2026-12-26:
 With the plan of POA-13, approved by Filipe on 2026-12-27:
 
 - **The settings of the 20 failures follow one public contract** ([names and forms](../incident-format.md#the-settings-of-each-failure), POA-36). The scripts have to follow entries that nobody may open. A list taken from the entries would have said something about the kept-aside half, so it goes the other way: the contract is written from the public entries, the list of scenarios and the platform's code, and the kept-aside entries are made to follow it. Whether they do is one yes or no for the whole half.
-- **The fault injection is three PRs:** files and delivery (POA-13), the batch steps (POA-33) and the stream (POA-34). The scripts refuse every kept-aside id until the 18 failures that are not retired exist. With only some of them, a refusal of one id and not of another would say which kind it is.
+- **The fault injection is three PRs:** files and delivery (POA-13), the batch steps (POA-33) and the stream (POA-34). The scripts refused every kept-aside id until the 18 failures that are not retired existed, which is so since POA-34. With only some of them, a refusal of one id and not of another would have said which kind it is.
 - **The scripts bring their own stack,** `odp-lab`, unpacked from a commit of the platform into a folder outside both repos. The name is fixed in the code and neutral, because container names reach Java's error texts.
 
 With the plan of POA-33, approved by Filipe on 2026-12-28:
@@ -56,6 +56,15 @@ With the plan of POA-33, approved by Filipe on 2026-12-28:
 - **A failure between two tasks holds the run by pausing its DAG.** Airflow gives a paused DAG no new task and leaves no trace of it in the states, so there is no race with the scheduler and no change in the platform.
 - **Scenario 6 changes the type in the middle of a run,** after Silver is written and checked. With a change before the run, Silver would be built with the new type. The mart's type test would then pass, or the run would fail in Silver, which is another failure.
 - **The undo of 15 and 16 restores the SQL and does not build Gold again.** The recording is made before the undo. The mart is right again after the next refresh that has new data for it.
+
+With the plan of POA-34, approved by Filipe on 2027-01-01:
+
+- **A stream failure takes its real hours, and `start` waits for them.** A `start` that returned at once would need a third command in the middle of 20, and the recorder would have to know the hours of the entry.
+- **A healthy run has a script that changes nothing.** Without one, a kept-aside healthy run would always print `failed`, which tells that it is healthy.
+- **The recorder runs the kept-aside half in one go,** and shows the results at the end without times, because the time of a `start` tells the kind of failure.
+- **The scripts do not compare the day of a stream failure with the entry.** Whoever records sets the day of a public entry first. For the kept-aside half the recorder does it by itself and shows nothing, because a correction by hand of only some entries would tell which ones they are.
+- **The agent does not see the shortened retention of 20.** No evidence file has a place for it. The script reports it, and the entry and the published report say it.
+- **All four ran on a real stack on 2027-01-01 and 02,** with made-up entries, an "hour" of 20 minutes and without the wait for minute 5 to 40. Both signals of 19 were tried. That run found that Compose refuses to create the stream again by itself, because Kafka is in another profile. The commands now name all profiles.
 
 With the plan of POA-8, approved by Filipe on 2026-12-27:
 

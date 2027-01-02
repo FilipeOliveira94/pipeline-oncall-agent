@@ -136,10 +136,11 @@ class Lab:
 
     def _rows(self, database: str, select: str, first: str = "") -> list[dict[str, Any]]:
         statement = f"{first} SELECT coalesce(json_agg(t), '[]') FROM ({select}) t;"  # noqa: S608
-        out = self._stack.execute(
-            *("postgres", "sh", "-c", _PSQL, database), stdin=statement.encode()
-        )
-        return json.loads(out)
+        return json.loads(self._psql(database, statement))
+
+    def _psql(self, database: str, statement: str) -> bytes:
+        command = ("postgres", "sh", "-c", _PSQL, database)
+        return self._stack.execute(*command, stdin=statement.encode())
 
     def is_paused(self, dag: str) -> bool:
         found = self._rows("airflow", f"SELECT is_paused FROM dag WHERE dag_id = {_text(dag)}")  # noqa: S608
