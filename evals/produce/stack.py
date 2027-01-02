@@ -33,6 +33,9 @@ HEALTHY_SECONDS = 180
 STORE_SERVICE = "airflow-scheduler"  # Has boto3 and the login of the object store.
 
 _COMPOSE = "com.docker.compose"
+# Compose refuses a service alone when one that it depends on is in another profile. With
+# `--no-deps` this starts no other service.
+_ALL_PROFILES = ("--profile", "*")
 _PASSED = ("PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
 _ACCOUNTS = ("POSTGRES", "MINIO_ROOT", "ODP_SOURCE_READER", "ODP_CDC", "AIRFLOW_ADMIN")
 _SECRETS = (*(f"{name}_PASSWORD" for name in _ACCOUNTS), "AIRFLOW_JWT_SECRET")
@@ -217,14 +220,15 @@ class Stack:
     def run_once(self, service: str, *command: str) -> None:
         """Another mode of a service that is stopped. Starts no other service."""
         self._container(service)
-        self._compose("run", "--rm", "--no-deps", "-T", service, *command, timeout=3600)
+        command = ("run", "--rm", "--no-deps", "-T", service, *command)
+        self._compose(*_ALL_PROFILES, *command, timeout=3600)
 
     def recreate(self, *services: str, wait: bool = True) -> None:
         """With the settings as they are now. Only these services, not what they depend on."""
         for service in services:
             self._container(service)
         waits = ("--wait",) if wait else ()
-        self._compose("up", "-d", "--no-deps", "--no-build", *waits, *services)
+        self._compose(*_ALL_PROFILES, "up", "-d", "--no-deps", "--no-build", *waits, *services)
 
     def database_password(self, new: bool = False) -> str:
         """The one in the settings. No service gets a new one before it is created again."""
@@ -318,7 +322,7 @@ class Stack:
     def _write_override(self) -> None:
         """Every service and volume gets the label. No fixed container name, no host port."""
         config = json.loads(
-            self._compose("--profile", "*", "config", "--format", "json", override=False)
+            self._compose(*_ALL_PROFILES, "config", "--format", "json", override=False)
         )
         lines = ["services:"]
         for name in config["services"]:

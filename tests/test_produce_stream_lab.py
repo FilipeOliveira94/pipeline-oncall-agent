@@ -185,6 +185,12 @@ def test_the_drain_starts_nothing_else(docker: Docker, lab: StreamLab) -> None:
     (command,) = docker.acted
     assert "--no-deps" in command
     assert command[-3:] == (STREAM, "drain", "--allow-data-loss")
+    assert knows_every_service(command)
+
+
+def knows_every_service(command: tuple[str, ...]) -> bool:
+    """Compose refuses the stream alone: Kafka, which it depends on, is in another profile."""
+    return "--profile *" in " ".join(command).partition(" --no-deps")[0]
 
 
 def test_no_sql_that_the_platform_has_too_is_a_sentence_of_ours() -> None:
@@ -218,6 +224,7 @@ def test_only_the_clients_named_get_the_new_password(
     assert (folder / "settings.env").read_text().splitlines() == lines  # The same one.
     assert docker.acted[-1][-1] == STREAM
     assert all("--no-deps" in command for command in docker.acted[1:])
+    assert knows_every_service(docker.acted[-1])
     assert not any("postgres" in command for command in docker.acted[1:])
 
 
