@@ -203,7 +203,6 @@ def lineage_event(text: str, attempt_started_at: str) -> LineageEvent:
             },
             "inputs": [name for item in event["inputs"] for name in _names(item, "input")],
             "outputs": [name for item in event["outputs"] for name in _names(item, "output")],
-            "message": None,
         }
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         picked = None

@@ -238,7 +238,6 @@ class LineageEvent(Strict):
     inputs: tuple[LineageName, ...]
     outputs: tuple[LineageName, ...]
     error_type: ErrorType | None
-    message: Text | None
 
 
 class FindingCount(Strict):

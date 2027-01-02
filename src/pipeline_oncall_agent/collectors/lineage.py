@@ -289,7 +289,7 @@ def of_run(keys: Iterable[EventKey], run_id: str, opened: Opened) -> tuple[list[
             event: LineageEvent = row.data
             if event.run_id != run_id:  # Another run with the same name in the key.
                 continue
-            fields = event.model_dump(mode="json", exclude={"dag_id", "run_id", "message"})
+            fields = event.model_dump(mode="json", exclude={"dag_id", "run_id"})
             fields |= {"inputs": short(event.inputs), "outputs": short(event.outputs)}
             if event.dataset is None:
                 fields["datasets_complete"] = kinds["COMPLETE"]

@@ -58,7 +58,6 @@ def event(step: str, hour: int, of: str | None = None, /, **more: object) -> dic
         "inputs": [],
         "outputs": [],
         "error_type": None,
-        "message": None,
     } | more
 
 
