@@ -1,10 +1,11 @@
 """The backend over one recorded incident. It loads the incident through the gate."""
 
 import datetime as dt
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from pipeline_oncall_agent.collectors.base import Found, RawLine, Where, found_counts
 from pipeline_oncall_agent.collectors.items import Record, Row
+from pipeline_oncall_agent.collectors.lineage import EventKey, run_in_key
 from pipeline_oncall_agent.collectors.tables import NO_TABLE, TABLES, in_order
 from pipeline_oncall_agent.evidence import (
     AirflowRun,
@@ -111,6 +112,24 @@ class Recorded:
         rows = self._rows("manifest_nodes")
         missing = None if rows else "the recording has no manifest"
         return Found(rows, len(rows), (), missing, not_there=not rows)
+
+    def lineage_keys(self, dag_id: str | None = None, run_id: str | None = None) -> Found[EventKey]:
+        keys = [
+            EventKey(
+                row.id, row.data.dag_id, run_in_key(row.data.run_id), row.data.step,
+                row.data.attempt_started_at, n, row.data.event_type, row.data.source_id,
+                row.data.dataset,
+            )
+            for n, row in enumerate(self._rows("lineage"), start=1)
+        ]  # fmt: skip
+        if dag_id is not None:
+            keys = [k for k in keys if (k.dag_id, k.run) == (dag_id, run_in_key(run_id or ""))]
+        missing = None if keys else "the recording has no lineage event"
+        return Found(keys, len(keys), (), missing)
+
+    def lineage_events(self, keys: Sequence[EventKey]) -> list[Row]:
+        rows = {row.id: row for row in self._rows("lineage")}
+        return [rows[key.id] for key in keys]
 
     def findings(self) -> Found[Row]:
         return found_counts(self._rows("finding_counts"), self.absent_tables())

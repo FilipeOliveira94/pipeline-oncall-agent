@@ -73,9 +73,13 @@ GOOD = {
         "telemetry_offsets:1",
     ),
     "lineage": (
-        {"table": "bioguardia_operations.mart_bioguardia_patrol_coverage"},
+        {
+            "table": "bioguardia_operations.mart_bioguardia_patrol_coverage",
+            "direction": "downstream",
+        },
         "manifest_nodes:3",
     ),
+    "run_lineage": ({"dag_id": "transform_lakehouse", "run_id": RUN}, "lineage:1"),
     "finding_counts": ({"table": "bioguardia_ops.patrol_track_points"}, "finding_counts:1"),
 }
 
@@ -95,6 +99,8 @@ GOOD = {
         ("stream_offsets", {"dataset": "other"}),
         ("stream_offsets", {"before": "2026-12-20T06:05:00Z"}),
         ("lineage", {"table": "silver.other"}),
+        ("run_lineage", {"dag_id": "other"}),
+        ("run_lineage", {"run_id": "other"}),
         ("finding_counts", {"table": "silver.other"}),
     ],
 )
@@ -158,7 +164,9 @@ def test_nothing_found_is_said_and_is_no_error(toolbox) -> None:
         ("read_task_log", READ_LOG[1] | {"try_number": -1}, "try_number: "),
         ("read_service_log", {"service": "x", "started_at": "now", "search": ""}, "started_at: "),
         ("stream_landing", {"dataset": None, "before": "2026-12-20T05:00:00"}, "before: "),
-        ("lineage", {"table": "a b"}, "table: "),
+        ("lineage", {"table": "a b", "direction": "upstream"}, "table: "),
+        ("lineage", {"table": "raw/a/../b", "direction": "upstream"}, "table: "),
+        ("lineage", {"table": "a.b", "direction": "exploded"}, "direction: "),
         ("list_runs", "exploded", "list_runs: "),
         ("rm", {}, "there is no such tool"),
     ],

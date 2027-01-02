@@ -40,6 +40,24 @@ Code = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length
 NOT_A_CODE = "not_a_code"
 LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}"
 LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$")]
+# The names that lineage may show. A delivery id is the one part that is not a plain code or a date.
+_CODE = r"[a-z][a-z0-9_]{0,99}"
+_DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+LANDED_FILE = (
+    rf"odp-landing/{_CODE}/export_date={_DAY}/export_version=[0-9]{{1,6}}"
+    rf"/(?:_manifest\.json|{_CODE}\.[a-z]{{1,10}}\.gz)"
+)
+RAW_DATASET = rf"(?:raw|quarantine)/{_CODE}/{_CODE}"
+DELIVERY = rf"/dt={_DAY}/execution_id=[A-Za-z0-9][A-Za-z0-9._:+-]{{0,199}}"
+LINEAGE_TABLE = rf"{_CODE}\.{_CODE}"
+# Stands for an input or output with another name, so it still counts.
+NOT_A_NAME = "not_a_name"
+LineageName = Annotated[
+    str,
+    StringConstraints(
+        pattern=rf"^(?:{LANDED_FILE}|{RAW_DATASET}(?:{DELIVERY})?|{LINEAGE_TABLE}|{NOT_A_NAME})$"
+    ),
+]
 # The name and id of a dbt test hold its arguments. Real ids pass 300 characters.
 NodeName = Annotated[str, StringConstraints(pattern=r"^\S+$", max_length=1000)]
 Read = Callable[[Path, str], str]
@@ -203,18 +221,23 @@ class ManifestNode(Strict):
 
 
 class LineageEvent(Strict):
-    """A short form of an OpenLineage event (ODP-57, not built yet)."""
+    """A short form of an OpenLineage event of the platform: a step, or one dataset of it."""
 
-    event_type: Literal["START", "RUNNING", "COMPLETE", "ABORT", "FAIL", "OTHER"]
+    event_type: Literal["START", "COMPLETE", "FAIL"]
     event_time: AwareDatetime
-    dag_id: Name | None
-    run_id: Name | None
-    step: Name | None
-    # Tables as in Trino, and files at the start of the chain.
-    inputs: tuple[Name, ...]
-    outputs: tuple[Name, ...]
+    dag_id: Name
+    run_id: Name
+    step: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*$", max_length=64)]
+    # Two attempts of a step differ only in this.
+    attempt_started_at: AwareDatetime
+    source_id: Code | None
+    # Null for the step itself.
+    dataset: Code | None
+    status: Literal["ran", "skipped", "failed"] | None
+    # Tables as in Trino, deliveries in raw, and files at the start of the chain.
+    inputs: tuple[LineageName, ...]
+    outputs: tuple[LineageName, ...]
     error_type: ErrorType | None
-    message: Text | None
 
 
 class FindingCount(Strict):

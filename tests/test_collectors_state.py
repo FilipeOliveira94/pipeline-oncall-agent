@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from test_collectors import FIXTURES, NEED_A_RUN, RUN, WAYS_OUT, recorded
+from test_collectors import FIXTURES, NEED_A_RUN, RUN, TRANSFORM, WAYS_OUT, recorded
 from test_redact import VALUES
 
 from pipeline_oncall_agent.collectors.base import MAX_TEXT, BadQuestion, Collectors
@@ -23,7 +23,7 @@ from pipeline_oncall_agent.schema import FormatError
 ONE = "INC-0001"
 KINDS = (
     "step_runs", "dataset_runs", "extract_coverage", "telemetry_landing", "telemetry_offsets",
-    "manifest_nodes", "finding_counts",
+    "manifest_nodes", "finding_counts", "lineage",
 )  # fmt: skip
 PATROLS = "silver.bioguardia_ops__patrols"
 COVERAGE = "bioguardia_operations.mart_bioguardia_patrol_coverage"
@@ -175,38 +175,6 @@ def test_a_lag_that_was_not_measured_stays_unknown(root: Path) -> None:
     assert shown(recorded(ONE, root).stream_offsets(before=before), "lag") == [(60,)]
 
 
-# dbt
-
-
-def test_what_a_table_reads_and_what_reads_it(root: Path) -> None:
-    result = recorded(ONE).lineage(PATROLS)
-    fields = ("table", "direction", "distance")
-    findings = "bioguardia_operations.fct_bioguardia_operations_quality_findings"
-    assert shown(result, *fields) == [
-        (PATROLS, "itself", 0),
-        (COVERAGE, "downstream", 1),
-        (findings, "downstream", 2),
-    ]
-    assert result.items[0].fields["columns"] == ["patrol_id", "zone_id", "started_at"]
-    middle = recorded(ONE).lineage(COVERAGE)
-    assert shown(middle, *fields) == [
-        (COVERAGE, "itself", 0),
-        (findings, "downstream", 1),
-        (PATROLS, "upstream", 1),
-    ]
-    assert middle.items[0].fields["depends_on"] == [PATROLS]
-
-    test = "test.open_data_platform.accepted_values_" + "x" * 400
-    path = folder(root) / "manifest_nodes.jsonl"
-    node = json.loads(path.read_text().splitlines()[1])
-    node |= {"unique_id": test, "name": test, "resource_type": "test", "columns": []}
-    node["depends_on"] = ["model.open_data_platform.mart_bioguardia_patrol_coverage"]
-    path.write_text(path.read_text() + json.dumps(node) + "\n")
-    with_test = recorded(ONE, root).lineage(PATROLS)
-    assert with_test.items == result.items
-    assert with_test.left_out == (*result.left_out, "1 dbt tests of these tables are not shown")
-
-
 # Findings
 
 
@@ -251,7 +219,8 @@ def ask_all(collectors: Collectors) -> dict[str, Result]:
         "extract_coverage": collectors.missing_dates(),
         "telemetry_landing": collectors.stream_landing(),
         "telemetry_offsets": collectors.stream_offsets(),
-        "manifest_nodes": collectors.lineage(PATROLS),
+        "manifest_nodes": collectors.lineage(PATROLS, "downstream"),
+        "lineage": collectors.run_lineage(TRANSFORM, RUN),
         "finding_counts": collectors.finding_counts(),
     }
 
@@ -262,16 +231,19 @@ def test_an_empty_and_an_absent_table_are_missing_and_not_the_same(root: Path) -
     empty = ask_all(recorded(ONE, root))
     assert all(result.items == () and result.missing for result in empty.values())
     assert empty["finding_counts"].missing == "no finding in the tables of the last Gold build"
-    assert empty["manifest_nodes"].missing == "the recording has no manifest"
+    assert "the recording has no manifest" in empty["manifest_nodes"].missing
     for kind in KINDS[:5]:
         assert list(recorded(ONE, root).records(kind)) == []
 
     gone = absent(root, *RUN_TABLES, *FINDING_TABLES)
-    for kind, result in ask_all(gone).items():
+    answers = ask_all(gone)
+    assert answers.pop("lineage").missing and list(gone.records("lineage")) == []  # Both the same.
+    for kind, result in answers.items():
         assert result.items == () and result.missing
         assert (result.missing != empty[kind].missing) is (kind != "manifest_nodes")
-        with pytest.raises(LookupError, match=f"^{result.missing}$"):
+        with pytest.raises(LookupError) as error:
             list(gone.records(kind))
+        assert str(error.value) in result.missing
     assert set(gone.absent_tables()) == {*RUN_TABLES, *FINDING_TABLES}
     with pytest.raises(FormatError, match="tables_absent: is not a table of the allowlist"):
         absent(root, "lakehouse_state.step_run")
@@ -286,7 +258,8 @@ def test_what_was_asked_for_and_is_not_there_is_missing() -> None:
         collectors.missing_dates(source_id="bioguardia_finance"),
         collectors.stream_landing(dataset="alerts"),
         collectors.stream_offsets(dataset="alerts"),
-        collectors.lineage(injected),
+        collectors.lineage(injected, "upstream"),
+        collectors.run_lineage(injected, injected),
         collectors.finding_counts(table=injected),
     ):
         assert result.items == () and result.missing

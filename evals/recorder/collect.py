@@ -18,6 +18,7 @@ from pipeline_oncall_agent.collectors.logs import read_line
 from pipeline_oncall_agent.collectors.tables import TABLES
 from pipeline_oncall_agent.evidence import (
     NOT_A_CODE,
+    NOT_A_NAME,
     RECORDS,
     IncidentInfo,
     LogFile,
@@ -70,7 +71,9 @@ def write_evidence(
         records["finding_counts"] = [row.fields for row in collectors.records("finding_counts")]
     if any(NOT_A_CODE in row.values() for row in records["finding_counts"]):
         raise NotRecorded("evidence not read", "a finding has a text that is not a plain code")
-    # `lineage` stays empty until POA-15 has a reader.
+    records["lineage"] = [row.fields for row in collectors.records("lineage")]
+    if any(NOT_A_NAME in (*row["inputs"], *row["outputs"]) for row in records["lineage"]):
+        raise NotRecorded("evidence not read", "a lineage event has a name of an unknown form")
     for name, rows in records.items():
         text = "".join(f"{json.dumps(row, ensure_ascii=False)}\n" for row in rows)
         (folder / f"{name}.jsonl").write_text(text, encoding="utf-8")

@@ -5,23 +5,34 @@ Each client asks the gate before each read.
 """
 
 import datetime as dt
-from collections.abc import Callable, Iterator
+import re
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
 from urllib.parse import quote, urlencode
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
 from pipeline_oncall_agent.collectors.base import Found, RawLine, Where, found_counts
 from pipeline_oncall_agent.collectors.buckets import Buckets
-from pipeline_oncall_agent.collectors.errors import SourceError
+from pipeline_oncall_agent.collectors.errors import NoBucket, SourceError
 from pipeline_oncall_agent.collectors.items import Record, Row
+from pipeline_oncall_agent.collectors.lineage import EventKey, run_in_key
 from pipeline_oncall_agent.collectors.postgres import Postgres
 from pipeline_oncall_agent.collectors.tables import NO_TABLE, TABLES
 from pipeline_oncall_agent.collectors.trino import CATALOG, Trino
 from pipeline_oncall_agent.evidence import AirflowRun, AirflowTask, ServiceSource, TaskSource
-from pipeline_oncall_agent.gate import FINDING_TABLES, RUN_TABLES, manifest_nodes
+from pipeline_oncall_agent.gate import (
+    FINDING_TABLES,
+    LINEAGE_EVENT,
+    RUN_TABLES,
+    lineage_event,
+    manifest_nodes,
+)
+from pipeline_oncall_agent.schema import FormatError
 
 TASK_LOGS = "odp-airflow-logs/task-logs"
 SERVICE_LOGS = "odp-service-logs"
 MANIFEST = "odp-dbt-artifacts/latest/manifest.json"
+LINEAGE = "odp-lineage/runs/"
 _NEVER = dt.datetime.max.replace(tzinfo=dt.UTC)
 
 
@@ -142,6 +153,28 @@ class Live:
                 rows.append(Row(f"finding_counts:{key}", link, one))
         return found_counts(rows, tuple(absent))
 
+    def lineage_keys(self, dag_id: str | None = None, run_id: str | None = None) -> Found[EventKey]:
+        one = "" if dag_id is None else f"{dag_id}/{run_in_key(run_id or '')}/"
+        try:
+            names, others = self._buckets.names(f"{LINEAGE}{one}")
+        except NoBucket:  # The first step that writes an event makes it.
+            names, others = [], 0
+        keys = [key for name in names if (key := _event_key(name))]
+        others += len(names) - len(keys)  # Such as an object with the name of a folder.
+        notes = (f"{others:,} other objects beside the lineage events",) if others else ()
+        return Found(keys, len(keys), notes, None if keys else "MinIO has no lineage event")
+
+    def lineage_events(self, keys: Sequence[EventKey]) -> list[Row]:
+        rows = []
+        for key in keys:
+            name = f"{LINEAGE}{key.id.removeprefix('lineage:')}.json"
+            if (text := self._buckets.text(name)) is not None:
+                # One event of another form must not take the others away. It counts as not read.
+                with suppress(FormatError):
+                    event = lineage_event(text, key.attempt.isoformat())
+                    rows.append(Row(key.id, f"s3://{name}", event))
+        return rows
+
     def absent_tables(self) -> tuple[str, ...]:
         kinds = {table.name: kind for kind, table in TABLES.items()}
         absent = [name for name in RUN_TABLES if self.rows(kinds[name], most=1).not_there]
@@ -178,6 +211,20 @@ class Live:
 
     def _page(self, run: AirflowRun | AirflowTask) -> str:
         return f"{self._airflow.address}/dags/{quote(run.dag_id)}/runs/{quote(run.run_id)}"
+
+
+def _event_key(name: str) -> EventKey | None:
+    """None for a folder, and for a time that no clock shows."""
+    found = re.fullmatch(LINEAGE_EVENT, name)
+    if found is None:
+        return None
+    parts = found.groupdict()
+    try:
+        attempt = dt.datetime.fromisoformat(parts.pop("attempt"))
+    except ValueError:
+        return None
+    id_ = f"lineage:{name.removeprefix(LINEAGE).removesuffix('.json')}"
+    return EventKey(id=id_, attempt=attempt, number=int(parts.pop("number")), **parts)
 
 
 def _task_log(source: TaskSource) -> str:

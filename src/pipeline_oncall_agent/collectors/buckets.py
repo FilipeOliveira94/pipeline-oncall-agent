@@ -8,7 +8,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from pipeline_oncall_agent.collectors.base import MAX_RAW_LINE
-from pipeline_oncall_agent.collectors.errors import SourceError, without_login
+from pipeline_oncall_agent.collectors.errors import NoBucket, SourceError, without_login
 from pipeline_oncall_agent.gate import Gate, Refused, Source
 
 _CHUNK = 1 << 16
@@ -116,5 +116,5 @@ class Buckets:
         if code in _REFUSED:
             raise SourceError("MinIO: refused the login or the read")
         if code == "NoSuchBucket":
-            raise SourceError("MinIO: has no such bucket")
+            raise NoBucket("MinIO: has no such bucket")
         raise SourceError("MinIO: returned an error" if code else "MinIO: does not answer")

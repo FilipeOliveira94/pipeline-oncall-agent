@@ -10,9 +10,22 @@ import posixpath
 import re
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
-from pipeline_oncall_agent.evidence import LOG_NAME, RECORDS, Evidence, ManifestNode, load_evidence
+from pipeline_oncall_agent.evidence import (
+    DELIVERY,
+    LANDED_FILE,
+    LINEAGE_TABLE,
+    LOG_NAME,
+    NOT_A_NAME,
+    RAW_DATASET,
+    RECORDS,
+    Evidence,
+    LineageEvent,
+    ManifestNode,
+    load_evidence,
+)
 from pipeline_oncall_agent.schema import FormatError, check_incident_id, parse, read_text
 
 
@@ -57,6 +70,16 @@ _ID = r"[A-Za-z0-9_.:+~-]{1,250}"
 _ONE = rf"(?!(?:~|\.\.?)/){_ID}"
 # The spelling of a UTC time in a key is not settled (ODP-220): only characters of a time.
 _TIME = r"[0-9][0-9TZ:.+_-]{0,39}"
+# The platform writes `_` for any other character of a run id here.
+_PART = r"(?!\.{1,2}/)[A-Za-z0-9._-]{1,250}"
+_CODE = r"[a-z][a-z0-9_]{0,99}"
+# One lineage event. Its parts say which one it is before it is opened.
+LINEAGE_EVENT = (
+    rf"odp-lineage/runs/(?P<dag_id>{_PART})/(?P<run>{_PART})/(?P<step>[a-z][a-z0-9-]{{0,63}})"
+    r"/(?P<attempt>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z)"
+    r"/(?P<number>[0-9]{4,9})-(?P<event_type>START|COMPLETE|FAIL)-(?P=step)"
+    rf"(?:\.(?P<source_id>{_CODE})\.(?P<dataset>{_CODE}))?\.json"
+)
 _ALLOWED = {
     # Only the evidence of the gate's own incident.
     Source.REPO: (
@@ -71,6 +94,8 @@ _ALLOWED = {
         rf"|odp-dbt-artifacts/(?:latest|runs/[0-9]{{8}}T[0-9]{{6}}Z__{_ID})/manifest\.json"
         # Without a file it is the prefix of a listing.
         rf"|odp-service-logs/telemetry-bronze/(?:{_TIME}/{_TIME}\.log)?"
+        # The listings of all runs and of one, and an event.
+        rf"|odp-lineage/runs/(?:{_PART}/{_PART}/)?|{LINEAGE_EVENT}"
     ),
     # Runs of one DAG or of all, the tasks of a run, and the attempts of a task.
     Source.AIRFLOW: (
@@ -156,3 +181,51 @@ def manifest_nodes(text: str) -> tuple[ManifestNode, ...]:
         parse(ManifestNode, json.dumps(node), f"manifest.json node {n}")
         for n, node in enumerate(picked, start=1)
     )
+
+
+def lineage_event(text: str, attempt_started_at: str) -> LineageEvent:
+    """Take the allowed fields out of a raw OpenLineage event, and nothing else.
+
+    The start of the attempt is only in its name. A collector keeps only the result.
+    """
+    try:
+        event = json.loads(text)
+        ours = event["run"]["facets"]["odp_run"]
+        picked = {
+            "event_type": event["eventType"],
+            "event_time": event["eventTime"],
+            "attempt_started_at": attempt_started_at,
+            **{name: ours[name] for name in ("dag_id", "run_id", "step")},
+            # The platform writes an empty text for "none".
+            **{
+                name: None if ours[name] == "" else ours[name]
+                for name in ("source_id", "dataset", "status", "error_type")
+            },
+            "inputs": [name for item in event["inputs"] for name in _names(item, "input")],
+            "outputs": [name for item in event["outputs"] for name in _names(item, "output")],
+        }
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        picked = None
+    # Outside the except block: the original error, which knows the values, is not chained.
+    if picked is None:
+        raise FormatError("a lineage event: is not one of the platform")
+    return parse(LineageEvent, json.dumps(picked), "a lineage event")
+
+
+def _names(item: Any, side: str) -> list[str]:
+    """One name for each delivery of a raw dataset, and one for anything else."""
+    namespace, name = item["namespace"], item["name"]
+    subset = item.get(f"{side}Facets", {}).get("subset")
+    parts = subset[f"{side}Condition"]["locations"] if subset else []
+    if namespace == "s3://odp-landing":
+        names, form = [f"odp-landing/{name}"], LANDED_FILE
+    elif namespace == "s3://odp-raw":
+        names, form = (
+            [f"{name}/{part}" for part in parts] or [name],
+            f"{RAW_DATASET}(?:{DELIVERY})?",
+        )
+    elif namespace.startswith("trino://"):
+        names, form = [name.removeprefix("iceberg.")], LINEAGE_TABLE
+    else:
+        names, form = [""], LINEAGE_TABLE
+    return [name if re.fullmatch(form, name) else NOT_A_NAME for name in names]

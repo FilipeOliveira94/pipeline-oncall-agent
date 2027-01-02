@@ -64,7 +64,7 @@ With the plan of POA-11, approved by Filipe on 2026-12-27:
 - **`pipeline-oncall diagnose` always spends from the $5 of the dry stage.** Development and final runs go through the evaluation, which records what they need.
 - **The conversation only grows.** Sonnet and Opus refuse one whose earlier part has changed, so nothing is shortened or taken out on the way.
 - **The arguments of a tool follow a strict schema and are checked again in code.** They are names, times and a text to search, never a path. A tool's result is JSON inside a tool result, and our own instructions never stand there.
-- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 13 and 15, so the next tools (POA-15) have to do with one more null or give something up. A test counts them.
+- **A request may have 20 strict tools and 16 parameters that can be null,** the limits of Haiku 5.5. The agent has 14 and 15, so the next tools have to do with one more null or give something up. A test counts them.
 - **An error of a tool reaches the model and the trace as a fixed text,** unless it is one of our own classes, which quote nothing.
 - **A saved diagnosis is in `diagnoses/`, outside git.** It has the links of the evidence it cites. The model does not get links, because they cost tokens.
 - **No tool reads live logs or databases yet.** A test holds that until POA-17, which needs POA-59 closed or decided first. POA-48 is decided ("Forms that stay").
@@ -78,6 +78,16 @@ With the plan of POA-16, approved by Filipe on 2026-12-28:
 ```sh
 git -C <platform checkout> archive <commit> docs/runbooks | tar -x -C src/pipeline_oncall_agent/platform
 ```
+
+With the plan of POA-15, approved by Filipe on 2027-01-02:
+
+- **A lineage event comes before the dbt manifest.** The manifest fills in only for a table that no event writes, or whose events name no input, and each record says which of the two it is from. So a view and a table that was never built still have a place in the chain.
+- **The agent sees the names of landed files and deliveries, never the files.** A failed landing names nothing else. A name of another form is `not_a_name`.
+- **Each table shows the newest event that wrote it or failed to,** and the last good one beside it when the newest failed, because a failure may name fewer inputs. A rejected manifest or a stopped landing has only an event of the whole step, and it counts for each table that it names. Two neighbours can therefore come from different runs, so each record has its run and time.
+- **A question goes one way,** upstream or downstream. Both ways in one answer would pass the size limit. An answer that is cut names the tables to ask about next.
+- **The name of an event says which one it is,** so only the events of the answer are opened. For a step, the datasets that went well are a number.
+- **A model named `int_…` is no table.** The platform's three are ephemeral, so the walk goes through them. A table of that name would be missing from an answer.
+- **What nobody knows is named:** a table without a source, a dbt step that was stopped while it worked, a step without an end, a run without events.
 
 ## What the redaction does not catch
 
@@ -306,7 +316,7 @@ None yet.
 
 ## Contributing factors
 
-- The platform's log format changed with ODP-54 and changes again with ODP-219 and ODP-220. Its lineage arrives with ODP-57. The runbooks are ODP-217 and the read-only accounts ODP-218.
+- The platform's log format changed with ODP-54 and changes again with ODP-219 and ODP-220. The runbooks are ODP-217 and the read-only accounts ODP-218.
 
 ## Limitations
 
