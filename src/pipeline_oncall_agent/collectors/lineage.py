@@ -123,7 +123,7 @@ def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
     landings = {row.data.step for row in rows if _from_files(row.data)}
     wanted: dict[str, set[str]] = defaultdict(set)
     for row in rows:
-        for name in row.data.inputs:
+        for name in row.data.inputs if row.data.outputs else ():
             if name != _base(name):
                 wanted[_base(name)].add(name)
     for dataset, deliveries in wanted.items():

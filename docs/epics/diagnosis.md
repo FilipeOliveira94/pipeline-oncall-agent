@@ -83,7 +83,7 @@ With the plan of POA-15, approved by Filipe on 2027-01-02:
 
 - **A lineage event comes before the dbt manifest.** The manifest fills in only for a table that no event writes, or whose events name no input, and each record says which of the two it is from. So a view and a table that was never built still have a place in the chain.
 - **The agent sees the names of landed files and deliveries, never the files.** A failed landing names nothing else. A name of another form is `not_a_name`.
-- **Each table shows its own newest event,** and the last good one beside it when the newest failed, because a failure may name fewer inputs. A rejected manifest or a stopped landing has only an event of the whole step, and it counts for each table that it names. Two neighbours can therefore come from different runs, so each record has its run and time.
+- **Each table shows the newest event that wrote it or failed to,** and the last good one beside it when the newest failed, because a failure may name fewer inputs. A rejected manifest or a stopped landing has only an event of the whole step, and it counts for each table that it names. Two neighbours can therefore come from different runs, so each record has its run and time.
 - **A question goes one way,** upstream or downstream. Both ways in one answer would pass the size limit. An answer that is cut names the tables to ask about next.
 - **The name of an event says which one it is,** so only the events of the answer are opened. For a step, the datasets that went well are a number.
 - **A model named `int_…` is no table.** The platform's three are ephemeral, so the walk goes through them. A table of that name would be missing from an answer.

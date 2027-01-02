@@ -221,12 +221,15 @@ def test_the_last_good_event_stands_beside_a_later_failure(both) -> None:
 
 def test_a_run_that_had_nothing_to_write_does_not_hide_the_last_one_that_did(both) -> None:
     bronze = table("bronze", "zones")
-    empty = built("bronze", "zones", raw("zones", 20), hour=6, outputs=[])
+    # Nor do the deliveries that it read hide the one that the table has.
+    later = range(20, 23)
+    empty = built("bronze", "zones", *(raw("zones", day) for day in later), hour=6, outputs=[])
+    landed = [landing("zones", day, hour=4) for day in later]
     failed = [built("bronze", "zones", hour=hour, error_type="x") for hour in (7, 8)]
     for more, kinds in (([empty], ["COMPLETE"]), ([empty, *failed], ["FAIL", "COMPLETE"])):
-        result = both([*CHAIN, *more]).ask(lambda c: c.lineage(bronze, "upstream"))
+        result = both([*CHAIN, *landed, *more]).ask(lambda c: c.lineage(bronze, "upstream"))
         assert [i.fields["event_type"] for i in result.items if i.fields["distance"] == 0] == kinds
-        assert result.items[-1].fields["table"] == RAW_ZONES
+        assert result.items[-1].fields["reads"] == [file("zones")]
 
 
 def test_the_landings_of_what_bronze_read_and_the_newest_one(both) -> None:
