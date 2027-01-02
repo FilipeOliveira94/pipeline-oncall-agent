@@ -6,9 +6,18 @@ from pathlib import Path
 
 import pytest
 from gate_off import GateOff
+from platform_standin import PLANTED, raw_event
+from test_redact import VALUES
 
 from pipeline_oncall_agent.evidence import RECORDS, load_evidence
-from pipeline_oncall_agent.gate import FINDING_TABLES, Gate, Refused, Source, manifest_nodes
+from pipeline_oncall_agent.gate import (
+    FINDING_TABLES,
+    Gate,
+    Refused,
+    Source,
+    lineage_event,
+    manifest_nodes,
+)
 from pipeline_oncall_agent.schema import FormatError
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -78,6 +87,15 @@ FORBIDDEN = {
         "odp-service-logs/telemetry-bronze/20261218T080000Z/planted.log",
         "odp-service-logs/telemetry-bronze/20261218T080000Z/20261221T10.json",
         "odp-service-logs/telemetry-bronze/20261218T080000Z/old/20261221T10.log",
+        "odp-lineage-old/runs/a/b/bronze/2026-12-03T05:00:12.345Z/0001-START-bronze.json",
+        "odp-lineage/other/a/b/bronze/2026-12-03T05:00:12.345Z/0001-START-bronze.json",
+        "odp-lineage/runs/a/b/bronze/2026-12-03T05:00:12.345Z/0001-OTHER-bronze.json",
+        "odp-lineage/runs/a/b/bronze/2026-12-03T05:00:12.345Z/0001-START-silver.json",
+        "odp-lineage/runs/a/b/bronze/2026-12-03T05:00:12.345Z/0001-START-bronze.csv",
+        "odp-lineage/runs/a/b/bronze/2026-12-03T05:00:12.345Z/0001-START-bronze.planted.json",
+        "odp-lineage/runs/a/b/bronze/2026-12-03T05:00:12.345Z/planted.json",
+        "odp-lineage/runs/a/b/bronze/planted/0001-START-bronze.json",
+        "odp-lineage/runs/a/b/c/bronze/2026-12-03T05:00:12.345Z/0001-START-bronze.json",
     ],
     "airflow": [
         "api/v2/variables",
@@ -108,6 +126,10 @@ TASK_LOG = (
     "odp-airflow-logs/task-logs/dag_id=transform_lakehouse"
     "/run_id=scheduled__2026-12-01T05:00:00.043021+00:00/task_id=gold.dbt_build/attempt=2.log"
 )
+EVENT = (
+    "odp-lineage/runs/ingest_bioguardia_ops/scheduled__2026-12-03T03_00_00_00_00/land-drop"
+    "/2026-12-03T05:00:12.345Z/0003-COMPLETE-land-drop.bioguardia_ops.incidents.json"
+)
 ALLOWED = {
     "repo": {
         f"{EVIDENCE}/incident.json",
@@ -122,6 +144,8 @@ ALLOWED = {
         "odp-dbt-artifacts/runs/20261201T050000Z__manual__2026-12-01T05:00:00+00:00/manifest.json",
         "odp-service-logs/telemetry-bronze/20261218T080000Z/20261221T10.log",
         "odp-service-logs/telemetry-bronze/2026-12-18T08:00:00+00:00/2026-12-21T10:00Z.log",
+        EVENT,
+        EVENT.replace("0003-COMPLETE-land-drop.bioguardia_ops.incidents", "0004-FAIL-land-drop"),
     },
     "airflow": {
         "api/v2/dags/~/dagRuns",
@@ -285,6 +309,17 @@ def test_refusal_does_not_say_whether_the_file_exists(tree: Path) -> None:
         "odp-service-logs/",
         "odp-service-logs/telemetry-bronze",
         "odp-service-logs/telemetry-bronze/../simulator/20261221T10.log",
+        "odp-lineage/",
+        "odp-lineage/runs",
+        "odp-lineage/runs/a/",
+        "odp-lineage/runs/../b/",
+        "odp-lineage/runs/a/../",
+        "odp-lineage/runs/a/%2e%2e/",
+        EVENT.replace("ingest_bioguardia_ops/", "../"),
+        EVENT.replace("/land-drop/", "/../"),
+        EVENT.replace("odp-lineage/", "odp-lineage%2F"),
+        EVENT + "\n",
+        EVENT + "/../../../../../../../odp-evaluation/planted.json",
     ],
 )
 def test_bucket_keys_are_not_normalised(tree: Path, key: str) -> None:
@@ -292,8 +327,15 @@ def test_bucket_keys_are_not_normalised(tree: Path, key: str) -> None:
         gate(tree).check(Source.BUCKETS, key)
 
 
-def test_the_logs_of_the_stream_can_be_listed(tree: Path) -> None:
-    prefix = "odp-service-logs/telemetry-bronze/"
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "odp-service-logs/telemetry-bronze/",
+        "odp-lineage/runs/",
+        "odp-lineage/runs/ingest_bioguardia_ops/scheduled__2026-12-03T03_00_00_00_00/",
+    ],
+)
+def test_what_can_be_listed(tree: Path, prefix: str) -> None:
     assert gate(tree).check(Source.BUCKETS, prefix) == prefix
 
 
@@ -474,3 +516,74 @@ def test_broken_manifest_does_not_repeat_a_value(text: str) -> None:
     assert str(error.value).startswith("manifest.json")
     assert TOKEN not in str(error.value)
     assert error.value.__context__ is None
+
+
+START = "2026-12-20T05:41:01.000Z"
+[FAILED] = load_evidence(FIXTURES / "incidents", OURS).lineage
+DAY = "dt=2026-12-01/execution_id=2026-12-01-v1"
+FILE = "odp-landing/bioguardia_ops/export_date=2026-12-01/export_version=1/incidents.csv.gz"
+NAMES = (
+    FILE,
+    FILE.replace("incidents.csv.gz", "_manifest.json"),
+    f"raw/bioguardia_ops/incidents/{DAY}",
+    f"quarantine/bioguardia_ops/incidents/{DAY}",
+    "raw/olist/orders/dt=2026-12-01/execution_id=scheduled__2026-12-01T05:00:00+00:00",
+    "raw/bioguardia_ops/incidents",
+    "gold_staging.quarantine_findings",
+)
+
+
+def test_only_the_allowed_fields_of_a_lineage_event_pass() -> None:
+    event = FAILED.model_copy(update={"inputs": NAMES})
+    raw = json.dumps(raw_event(event))
+    assert raw.count(PLANTED) > 20
+    assert lineage_event(raw, START) == event
+
+
+def test_several_deliveries_are_several_names() -> None:
+    raw = raw_event(FAILED.model_copy(update={"inputs": NAMES[2:3]}))
+    subset = raw["inputs"][0]["inputFacets"]["subset"]["inputCondition"]
+    subset["locations"] = [DAY, DAY.replace("v1", "v2"), "maria"]
+    assert lineage_event(json.dumps(raw), START).inputs == (
+        NAMES[2], NAMES[2].replace("v1", "v2"), "not_a_name"
+    )  # fmt: skip
+
+
+# A word like a dataset's name passes as one, as the names of tables do.
+NO_WORDS = [value for value in VALUES if not value.isidentifier()]
+
+
+@pytest.mark.parametrize(
+    "value", [*NO_WORDS, "s3://odp-evaluation/planted.json", "Maria Silva", ""]
+)
+def test_a_value_is_no_name_of_lineage(value: str) -> None:
+    for namespace in ("s3://odp-landing", "s3://odp-raw", "s3://odp-evaluation", "trino://x", ""):
+        for name in (value, f"raw/bioguardia_ops/{value}", f"iceberg.silver.{value}"):
+            raw = raw_event(FAILED) | {"inputs": [{"namespace": namespace, "name": name}]}
+            assert lineage_event(json.dumps(raw), START).inputs == ("not_a_name",)
+    for field in ("source_id", "dataset", "step", "error_type", "status"):
+        if value:
+            raw = raw_event(FAILED)
+            raw["run"]["facets"]["odp_run"][field] = value
+            with pytest.raises(FormatError, match=f"^a lineage event: {field}: ") as error:
+                lineage_event(json.dumps(raw), START)
+            assert value not in str(error.value) and error.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{{{TOKEN}",
+        f'["{TOKEN}"]',
+        json.dumps({"run": TOKEN}),
+        json.dumps(raw_event(FAILED) | {"inputs": [TOKEN]}),
+        json.dumps(raw_event(FAILED) | {"inputs": TOKEN}),
+        json.dumps(raw_event(FAILED) | {"eventTime": TOKEN}),
+        json.dumps(raw_event(FAILED) | {"eventType": TOKEN}),
+        "[" * 100_000,
+    ],
+)
+def test_a_broken_lineage_event_does_not_repeat_a_value(text: str) -> None:
+    with pytest.raises(FormatError, match="^a lineage event: ") as error:
+        lineage_event(text, START)
+    assert TOKEN not in str(error.value) and error.value.__context__ is None

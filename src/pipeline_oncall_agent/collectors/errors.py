@@ -9,6 +9,10 @@ class SourceError(Exception):
     """
 
 
+class NoBucket(SourceError):
+    """MinIO answers, and does not have the bucket."""
+
+
 def without_login(address: str) -> str:
     if "@" in address:
         raise ValueError("the address of a source must not have a login in it")

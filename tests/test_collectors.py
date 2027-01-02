@@ -4,7 +4,7 @@ import datetime as dt
 import json
 import random
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -12,6 +12,7 @@ from test_redact import CPF, GENERATED, VALUES
 
 from pipeline_oncall_agent.collectors.base import MAX_TEXT, Collectors, Found, RawLine
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Record, Result, Row
+from pipeline_oncall_agent.collectors.lineage import EventKey
 from pipeline_oncall_agent.collectors.recorded import Recorded
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.tables import TABLES
@@ -26,6 +27,7 @@ DBT = TaskSource(kind="task", dag_id=TRANSFORM, run_id=RUN, task_id="dbt_build",
 STREAM = ServiceSource.model_validate_json(
     '{"kind": "service", "service": "telemetry-bronze", "started_at": "2026-12-18T08:00:00Z"}'
 )
+COVERAGE = "bioguardia_operations.mart_bioguardia_patrol_coverage"
 SECRET = "CANARY-value"  # noqa: S105
 
 
@@ -190,6 +192,14 @@ class Stub:
         row = Gate(FIXTURES, "INC-0001").evidence().manifest_nodes[1]
         return Found([Row("r:1", "link", row.model_copy(update={"columns": (self.text,)}))], 1)
 
+    def lineage_keys(self, *_: object) -> Found[EventKey]:
+        return Recorded(Gate(FIXTURES, "INC-0001")).lineage_keys()
+
+    def lineage_events(self, keys: Sequence[EventKey]) -> list[Row]:
+        rows = Recorded(Gate(FIXTURES, "INC-0001")).lineage_events(keys)
+        planted = {"inputs": (self.text,)}
+        return [Row(row.id, row.link, row.data.model_copy(update=planted)) for row in rows]
+
     def findings(self) -> Found[Row]:
         return self.rows("finding_counts")
 
@@ -209,11 +219,13 @@ WAYS_OUT: dict[str, Callable[[Collectors], object]] = {
     "missing_dates": lambda c: c.missing_dates(),
     "stream_landing": lambda c: c.stream_landing(),
     "stream_offsets": lambda c: c.stream_offsets(),
-    "lineage": lambda c: c.lineage("bioguardia_operations.mart_bioguardia_patrol_coverage"),
+    "lineage": lambda c: c.lineage(COVERAGE, "upstream"),
+    "run_lineage": lambda c: c.run_lineage(TRANSFORM, RUN),
     "finding_counts": lambda c: c.finding_counts(),
     "records": lambda c: [
         *(record for kind in TABLES for record in c.records(kind)),
         *c.records("manifest_nodes"),
+        *c.records("lineage"),
         *c.records("finding_counts"),
     ],
     "absent_tables": lambda c: c.absent_tables(),

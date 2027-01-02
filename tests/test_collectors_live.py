@@ -17,7 +17,7 @@ import pytest
 from botocore.exceptions import EndpointConnectionError
 from database_standin import TrinoStandin, failed
 from gate_off import GateOff
-from platform_standin import AIRFLOW, OPEN, PASSWORD, PLANTED, Platform, finding
+from platform_standin import AIRFLOW, OPEN, PASSWORD, PLANTED, Platform, finding, lineage_objects
 from pydantic import TypeAdapter
 from test_collectors_state import KINDS, ask_all
 from test_redact import VALUES
@@ -27,9 +27,11 @@ from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.buckets import Buckets
 from pipeline_oncall_agent.collectors.errors import SourceError
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Result, Row
-from pipeline_oncall_agent.collectors.live import MANIFEST
+from pipeline_oncall_agent.collectors.lineage import run_in_key
+from pipeline_oncall_agent.collectors.live import LINEAGE, MANIFEST
 from pipeline_oncall_agent.collectors.postgres import Postgres
 from pipeline_oncall_agent.collectors.recorded import Recorded
+from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.tables import TABLES, in_order
 from pipeline_oncall_agent.collectors.trino import Trino
 from pipeline_oncall_agent.evidence import ServiceSource, StepRun, TaskSource
@@ -95,7 +97,8 @@ def content(collectors: Collectors) -> dict[str, object]:
     found["starts"] = [start.fields for start in starts]
     found["stream"] = log_content(collectors.read_log(STREAM))
     for name, result in state(collectors).items():
-        found[name] = [item.fields for item in result.items], result.left_out, bool(result.missing)
+        notes = [note.replace("the recording has", "MinIO has") for note in result.left_out]
+        found[name] = [item.fields for item in result.items], notes, bool(result.missing)
     return found
 
 
@@ -107,7 +110,8 @@ def state(collectors: Collectors) -> dict[str, Result]:
         "before": collectors.stream_offsets(
             "readings", dt.datetime(2026, 12, 20, 6, tzinfo=dt.UTC)
         ),
-        "no table": collectors.lineage("a.b"),
+        "no table": collectors.lineage("a.b", "upstream"),
+        "upstream": collectors.lineage(OPEN, "upstream"),
         "no finding": collectors.finding_counts("a.b"),
     }
 
@@ -420,7 +424,10 @@ def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform,
     text = f"KeyError: '{value}'"
     failure = f"event=step_failed error_type=x message={json.dumps(text)}"
     lines = [json.dumps({"event": line, "timestamp": START}) for line in (text, failure)]
-    logs = [name for name in platform.objects if name != MANIFEST]
+    logs = [name for name in platform.objects if name != MANIFEST and LINEAGE not in name]
+    [event] = gate().evidence().lineage
+    by_hand = event.model_copy(update={"run_id": f"manual__{VALUES[-1]}", "error_type": "x"})
+    platform.objects |= lineage_objects([by_hand, event.model_copy(update={"step": "later"})])
     for name in [*logs, f"{START}/20261221T10.log"]:
         platform.objects[name] = "\n".join([text, *lines]).encode()
     platform.runs.append(platform.runs[0] | {"dag_run_id": f"manual__{VALUES[-1]}"})
@@ -432,6 +439,11 @@ def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform,
     assert "[removed:" in repr(found["stream"]) and repr(found).count("[removed:") > 5
     assert value not in repr(found) and VALUES[-1] not in repr(found)
     assert value in repr(content(Collectors(platform.live(gate()), clean=str)))
+    # Nor does what the name of an event makes of it.
+    asked = [Collectors(platform.live(gate()), clean=clean) for clean in (redact, str)]
+    hand, plain = (repr(c.run_lineage(TRANSFORM, by_hand.run_id)) for c in asked)
+    assert run_in_key(VALUES[-1]) not in hand and run_in_key(VALUES[-1]) in plain
+    assert "1 records have a value in the id" in hand
 
 
 # The run log, the stream, the manifest and the findings
@@ -528,7 +540,8 @@ def test_a_table_that_is_not_there_is_not_an_empty_one(platform: Platform) -> No
     assert collectors.step_runs().missing == "the platform has no such table yet"
     assert collectors.finding_counts().missing == "the platform has no finding table yet"
     del platform.objects[MANIFEST]
-    assert collectors.lineage("a.b").missing == "MinIO has no manifest of a Gold build"
+    missing = collectors.lineage("a.b", "upstream").missing
+    assert "MinIO has no manifest of a Gold build" in missing
     for kind in ("step_runs", "finding_counts", "manifest_nodes"):
         with pytest.raises(LookupError):
             list(collectors.records(kind))
@@ -566,7 +579,7 @@ def test_a_text_of_a_model_is_a_parameter_and_never_a_part_of_a_statement(platfo
         collectors.missing_dates(source_id=odd),
         collectors.stream_landing(dataset=odd),
         collectors.finding_counts(table=odd),
-        collectors.lineage(odd),
+        collectors.lineage(odd, "upstream"),
     ):
         assert result.items == () and result.missing and "drop" not in repr(result)
     statements = platform.postgres.statements
@@ -685,7 +698,7 @@ def test_a_row_or_a_manifest_in_another_form_names_no_value(
         collectors.step_runs()
     platform.objects[MANIFEST] = PLANTED.encode()
     with pytest.raises(FormatError, match="^manifest.json: is not a dbt manifest$"):
-        collectors.lineage("a.b")
+        collectors.lineage("a.b", "upstream")
     monkeypatch.setattr("pipeline_oncall_agent.collectors.buckets._LARGEST_TEXT", 5)
     with pytest.raises(SourceError, match="too large"):
-        collectors.lineage("a.b")
+        collectors.lineage("a.b", "upstream")

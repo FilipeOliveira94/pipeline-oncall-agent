@@ -6,7 +6,8 @@ every field that the agent may not take.
 
 import io
 import json
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import UTC
 from urllib.parse import parse_qs, unquote, urlsplit
 from xml.sax.saxutils import escape
@@ -17,11 +18,12 @@ from database_standin import PostgresStandin, TrinoStandin
 
 from pipeline_oncall_agent.collectors.airflow import AirflowApi
 from pipeline_oncall_agent.collectors.buckets import Buckets
-from pipeline_oncall_agent.collectors.live import MANIFEST, Live
+from pipeline_oncall_agent.collectors.lineage import run_in_key
+from pipeline_oncall_agent.collectors.live import LINEAGE, MANIFEST, Live
 from pipeline_oncall_agent.collectors.postgres import Postgres
 from pipeline_oncall_agent.collectors.tables import TABLES
 from pipeline_oncall_agent.collectors.trino import Trino
-from pipeline_oncall_agent.evidence import Evidence, FindingCount, TaskSource
+from pipeline_oncall_agent.evidence import Evidence, FindingCount, LineageEvent, TaskSource
 from pipeline_oncall_agent.gate import FINDING_TABLES, Gate
 
 AIRFLOW, MINIO = "http://airflow.test:8080", "http://minio.test:9000"
@@ -66,6 +68,63 @@ def _manifest(evidence: Evidence) -> str:
     return json.dumps(groups | {"metadata": {"env": PLANTED}})
 
 
+def _dataset(name: str, side: str) -> dict[str, object]:
+    """An input or output as the platform's own code wrote it on 2027-01-01 (8191a09)."""
+    facets: dict[str, object] = {"sql": PLANTED}
+    if name.startswith("odp-landing/"):
+        namespace, name = "s3://odp-landing", name.removeprefix("odp-landing/")
+    elif "/" in name:
+        namespace, (name, _, part) = "s3://odp-raw", name.partition("/dt=")
+        if part:
+            condition = {"locations": [f"dt={part}"], "type": "location"}
+            facets["subset"] = {"_producer": PLANTED, f"{side}Condition": condition}
+    else:
+        namespace, name = "trino://trino:8443", f"iceberg.{name}"
+    return {
+        "namespace": namespace,
+        "name": name,
+        "facets": {"documentation": PLANTED},
+        f"{side}Facets": facets,
+    }
+
+
+def raw_event(event: LineageEvent) -> dict[str, object]:
+    """With a planted value in each field that the agent may not take."""
+    ours = event.model_dump(mode="json", exclude={"attempt_started_at", "inputs", "outputs"})
+    kind, time = ours.pop("event_type"), ours.pop("event_time")
+    ours = {name: value or "" for name, value in ours.items()} | {"layer": PLANTED}
+    return {
+        "eventType": kind,
+        "eventTime": time,
+        "run": {
+            "runId": PLANTED,
+            "facets": {"odp_run": ours, "parent": PLANTED, "errorMessage": {"message": PLANTED}},
+        },
+        "job": {"namespace": "odp", "name": PLANTED, "facets": {"sourceCode": PLANTED}},
+        "inputs": [_dataset(name, "input") for name in event.inputs],
+        "outputs": [_dataset(name, "output") for name in event.outputs],
+        "producer": PLANTED,
+        "schemaURL": PLANTED,
+    }
+
+
+def lineage_objects(events: Sequence[LineageEvent]) -> dict[str, bytes]:
+    """By key. The events of an attempt are numbered in their order, as on the platform."""
+    numbers: Counter[str] = Counter()
+    objects = {}
+    for event in events:
+        start = event.attempt_started_at.astimezone(UTC).isoformat(timespec="milliseconds")
+        run = f"{event.dag_id}/{run_in_key(event.run_id)}/{event.step}"
+        folder = f"{LINEAGE}{run}/{start.replace('+00:00', 'Z')}"
+        numbers[folder] += 1
+        name = ".".join(
+            filter(None, (event.step, event.dataset and event.source_id, event.dataset))
+        )
+        key = f"{folder}/{numbers[folder]:04d}-{event.event_type}-{name}.json"
+        objects[key] = json.dumps(raw_event(event)).encode()
+    return objects
+
+
 class Platform:
     def __init__(self, evidence: Evidence) -> None:
         self.runs = [self._row(run) for run in evidence.airflow_runs]
@@ -85,6 +144,7 @@ class Platform:
             self.objects[name] = text.encode()
         self.now = evidence.info.recorded_at
         self.objects[MANIFEST] = _manifest(evidence).encode()
+        self.objects |= lineage_objects(evidence.lineage)
         self.postgres = PostgresStandin(["lakehouse_state", "ingestion_state"])
         for kind in TABLES:
             self.fill(kind, [dict(row) for row in getattr(evidence, kind)])

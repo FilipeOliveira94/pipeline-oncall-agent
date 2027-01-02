@@ -1,7 +1,7 @@
 """What a table reads and what reads it, from the nodes of the dbt manifest."""
 
 from collections import defaultdict, deque
-from collections.abc import Sequence, Set
+from collections.abc import Collection, Mapping, Sequence, Set
 
 from pipeline_oncall_agent.evidence import ManifestNode
 
@@ -15,20 +15,27 @@ def table_of(node: ManifestNode) -> str:
 
 def related(nodes: Sequence[ManifestNode], start: Set[str], direction: str) -> dict[str, int]:
     """The ids of the nodes ``upstream`` or ``downstream``, each with its shortest distance."""
-    beside: dict[str, set[str]] = defaultdict(set)
     known = {node.unique_id for node in nodes}
-    for node in nodes:
-        for parent in known.intersection(node.depends_on):
-            if direction == "upstream":
-                beside[node.unique_id].add(parent)
-            else:
-                beside[parent].add(node.unique_id)
+    reads = {node.unique_id: known.intersection(node.depends_on) for node in nodes}
+    return distances(reads, start, direction)
+
+
+def distances(
+    reads: Mapping[str, Collection[str]], start: Set[str], direction: str
+) -> dict[str, int]:
+    """The same for any names, from what each one reads."""
+    beside: Mapping[str, Collection[str]] = reads
+    if direction == "downstream":
+        beside = defaultdict(set)
+        for name, parents in reads.items():
+            for parent in parents:
+                beside[parent].add(name)
     distance = dict.fromkeys(start, 0)
     waiting = deque(start)
     while waiting:
         here = waiting.popleft()
-        for other in beside[here]:
+        for other in beside.get(here, ()):
             if other not in distance:
                 distance[other] = distance[here] + 1
                 waiting.append(other)
-    return {id_: steps for id_, steps in distance.items() if id_ not in start}
+    return {name: steps for name, steps in distance.items() if name not in start}

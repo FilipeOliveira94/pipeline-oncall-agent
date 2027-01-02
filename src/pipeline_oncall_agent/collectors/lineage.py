@@ -1,0 +1,314 @@
+"""Where tables come from: the lineage events of the platform, and the dbt manifest for the rest.
+
+A backend gives the name of every event and opens the ones asked for. Which ones to open, and
+what they say together, is decided here, so a recording and the live platform answer the same.
+"""
+
+import datetime as dt
+import re
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, distances, table_of
+from pipeline_oncall_agent.collectors.items import Record, Row
+from pipeline_oncall_agent.evidence import DELIVERY, NOT_A_NAME, LineageEvent, ManifestNode
+
+DIRECTIONS = ("downstream", "upstream")
+# More deliveries of one raw dataset are a number: a full rebuild of Bronze names all there are.
+_MOST_DELIVERIES = 3
+_MOST_NAMES = 5
+_MOST_NEXT = 20
+_ALL_WAITING = (
+    "which tables of the failed silver-scd2 were already written: its event names every table "
+    "that was waiting"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EventKey:
+    """What the name of an event says, before it is opened."""
+
+    id: str
+    dag_id: str
+    run: str
+    step: str
+    attempt: dt.datetime
+    number: int  # Its place in the attempt.
+    event_type: str
+    source_id: str | None
+    dataset: str | None
+
+    @property
+    def of(self) -> tuple[str, str, str, dt.datetime]:
+        """The attempt of a step."""
+        return self.dag_id, self.run, self.step, self.attempt
+
+
+def run_in_key(run_id: str) -> str:
+    """How the platform writes a run id into the name of an event. Two ids can look the same."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", run_id)
+
+
+def told(keys: Iterable[EventKey]) -> list[EventKey]:
+    """Oldest first, without the start of a dataset: it is written together with the end."""
+    some = [key for key in keys if key.dataset is None or key.event_type != "START"]
+    return sorted(some, key=lambda k: (k.attempt, k.dag_id, k.run, k.step, k.number))
+
+
+class Opened:
+    """The events opened for one answer, and how many were gone by then."""
+
+    def __init__(self, read: Callable[[Sequence[EventKey]], list[Row]]) -> None:
+        self._read = read
+        self._asked: set[str] = set()
+        self.rows: dict[str, Row] = {}
+
+    @property
+    def gone(self) -> int:
+        return len(self._asked) - len(self.rows)
+
+    def get(self, keys: Iterable[EventKey]) -> list[Row]:
+        keys = list(keys)
+        if new := [key for key in keys if key.id not in self._asked]:
+            self._asked |= {key.id for key in new}
+            self.rows |= {row.id: row for row in self._read(new)}
+        return [self.rows[key.id] for key in keys if key.id in self.rows]
+
+
+def _current[T](ends: Sequence[T], kind: Callable[[T], str]) -> list[T]:
+    """The newest end, and the last good one when it failed: a failure may name fewer inputs."""
+    good = [end for end in ends[:-1] if kind(end) != "FAIL"] if kind(ends[-1]) == "FAIL" else []
+    return [*good[-1:], ends[-1]]
+
+
+def _base(name: str) -> str:
+    """A raw dataset without the delivery. Any other name has none."""
+    return re.sub(f"{DELIVERY}$", "", name)
+
+
+def writers(keys: Iterable[EventKey], opened: Opened) -> list[Row]:
+    """The events that say what each table is made from, oldest first.
+
+    The current ones of each dataset of each step, and the landings of what these have read."""
+    of: dict[tuple[str | None, str | None], dict[str, list[EventKey]]] = defaultdict(dict)
+    ends = [key for key in told(keys) if key.dataset]
+    for key in ends:
+        of[key.source_id, key.dataset].setdefault(key.step, []).append(key)
+    now = [
+        key
+        for steps in of.values()
+        for one in steps.values()
+        for key in _current(one, lambda key: key.event_type)
+    ]
+    rows = opened.get(now)
+    used = {row.id for row in rows}
+    landings = {row.data.step for row in rows if _from_files(row.data)}
+    wanted: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        for name in row.data.inputs:
+            if name != _base(name):
+                wanted[_base(name)].add(name)
+    for dataset, deliveries in wanted.items():
+        newest = set(sorted(deliveries)[-_MOST_DELIVERIES:])
+        _, source_id, name = dataset.split("/")
+        steps = of.get((source_id, name), {})
+        for key in reversed([key for step in landings for key in steps.get(step, ())]):
+            if not newest:
+                break
+            for row in opened.get([key]):
+                if newest.intersection(row.data.outputs):
+                    used.add(row.id)
+                    if row.data.event_type == "COMPLETE":
+                        newest -= set(row.data.outputs)
+    return [opened.rows[key.id] for key in ends if key.id in used]
+
+
+def _from_files(event: LineageEvent) -> bool:
+    return any("/" in name for name in event.outputs)
+
+
+class Picture:
+    """What each table reads. The events say it, and the manifest where no event writes a table."""
+
+    def __init__(self, rows: Sequence[Row], nodes: Sequence[Row]) -> None:
+        self.events: dict[str, list[Row]] = defaultdict(list)
+        for row in rows:
+            for name in dict.fromkeys(map(_base, row.data.outputs)):
+                if name != NOT_A_NAME:
+                    self.events[name].append(row)
+        for name, ends in self.events.items():
+            if "/" not in name:  # Two steps or DAGs can write the same table.
+                self.events[name] = _current(ends, lambda row: row.data.event_type)
+        by_id = {row.data.unique_id: row.data for row in nodes}
+        self.nodes: dict[str, list[Row]] = defaultdict(list)
+        for row in nodes:
+            if row.data.resource_type in TABLE_TYPES and not _no_table(row.data):
+                self.nodes[table_of(row.data)].append(row)
+        self.reads: dict[str, list[str]] = {}
+        for name, rows_ in self.nodes.items():
+            parents = [p for row in rows_ for p in _parents(row.data, by_id)]
+            self.reads[name] = list(dict.fromkeys(parents))
+        for name, ends in self.events.items():
+            inputs = [_base(i) for row in ends for i in row.data.inputs if i != NOT_A_NAME]
+            self.reads[name] = list(dict.fromkeys(inputs))
+
+    def knows(self, table: str) -> bool:
+        return table in self.reads or any(table in names for names in self.reads.values())
+
+    def records(self, table: str, direction: str) -> tuple[list[Record], list[str]]:
+        """Nearest first, and what they leave out."""
+        found = {table: 0} | distances(self.reads, {table}, direction)
+        near = sorted((steps, name) for name, steps in found.items())
+        records: dict[str, Record] = {}
+        for steps, name in near:
+            for row in self.events.get(name, [])[::-1] or self.nodes.get(name, []):
+                about = self._about(name, row, found if direction == "downstream" else None)
+                fields = {"table": name, "distance": steps, **about}
+                if name == table and (columns := self._columns(name)):
+                    fields["columns"] = columns
+                records.setdefault(row.id, Record(row.id, row.link, fields))
+        return list(records.values()), self._notes(table, direction, [name for _, name in near])
+
+    def next_questions(self, shown: Collection[str], cut: Collection[str], way: str) -> list[str]:
+        """The tables shown, whose own answer has what was cut from this one."""
+        if way == "upstream":
+            return [name for name in shown if set(cut).intersection(self.reads.get(name, ()))]
+        above = {parent for name in cut for parent in self.reads.get(name, ())}
+        return [name for name in shown if name in above]
+
+    def _about(self, name: str, row: Row, only: Collection[str] | None) -> dict[str, object]:
+        if isinstance(row.data, ManifestNode):
+            return {"from": "manifest", "reads": _among(self.reads[name], only)}
+        event: LineageEvent = row.data
+        fields = event.model_dump(mode="json", include={"event_type", "event_time", "run_id"})
+        if event.event_type == "FAIL":
+            fields["error_type"] = event.error_type
+        if others := [_base(other) for other in event.outputs if _base(other) != name]:
+            fields["also_writes"] = others
+        return {"from": "event", "reads": short(_among(event.inputs, only)), **fields}
+
+    def _columns(self, name: str) -> list[str]:
+        return [column for row in self.nodes.get(name, ())[:1] for column in row.data.columns]
+
+    def _notes(self, table: str, direction: str, names: Sequence[str]) -> list[str]:
+        notes = ["the columns of the other tables"]
+        if direction == "downstream":
+            notes.append("what else these tables read")
+        silent = [name for name in names if name not in self.events and _is_written(name)]
+        unknown = [name for name in silent if not self._is_built(name)]
+        if self.events and (built := [name for name in silent if name not in unknown]):
+            notes.append(f"{_some(built)}: no event writes them, so they are from the manifest")
+        if unknown and (direction == "upstream" or table in unknown):
+            unknown = unknown if direction == "upstream" else [table]
+            notes.append(f"{_some(unknown)}: what these are made from is not known")
+        return notes + event_notes(row.data for name in names for row in self.events.get(name, ()))
+
+    def _is_built(self, name: str) -> bool:
+        return any(row.data.resource_type != "source" for row in self.nodes.get(name, ()))
+
+
+def _no_table(node: ManifestNode) -> bool:
+    """The platform's ephemeral models have this name. What reads one reads what is behind it."""
+    return node.resource_type == "model" and node.name.startswith("int_")
+
+
+def _parents(node: ManifestNode, by_id: Mapping[str, ManifestNode]) -> list[str]:
+    found, seen, waiting = [], set(), list(node.depends_on)
+    while waiting:
+        id_ = waiting.pop(0)
+        other = by_id.get(id_)
+        if other is None or id_ in seen or other.resource_type not in TABLE_TYPES:
+            continue
+        seen.add(id_)
+        if _no_table(other):
+            waiting += other.depends_on
+        else:
+            found.append(table_of(other))
+    return found
+
+
+def _is_written(name: str) -> bool:
+    """Not a file, which is where the chain starts."""
+    return not name.startswith("odp-landing/")
+
+
+def _among(names: Iterable[str], only: Collection[str] | None) -> list[str]:
+    return [name for name in names if only is None or _base(name) in only]
+
+
+def _some(names: Sequence[str]) -> str:
+    more = len(names) - _MOST_NAMES
+    return ", ".join(names[:_MOST_NAMES]) + (f" and {more:,} more" if more > 0 else "")
+
+
+def short(names: Iterable[str]) -> list[str]:
+    """Many deliveries of one raw dataset as a number, the first and the last."""
+    of: dict[str, list[str]] = defaultdict(list)
+    for name in names:
+        of[_base(name)].append(name)
+    shown: list[str] = []
+    for base, all_ in of.items():
+        if len(all_) > _MOST_DELIVERIES and "/" in base:
+            first, last = (name.removeprefix(f"{base}/") for name in (min(all_), max(all_)))
+            shown.append(f"{base}: {len(all_):,} deliveries, {first} to {last}")
+        else:
+            shown += all_
+    return shown
+
+
+def event_notes(events: Iterable[LineageEvent]) -> list[str]:
+    """What the shown events cannot say."""
+    events = list(events)
+    notes = []
+    if odd := sum((*event.inputs, *event.outputs).count(NOT_A_NAME) for event in events):
+        notes.append(f"{odd:,} inputs or outputs whose name has an unknown form")
+    if any((event.step, event.event_type) == ("silver-scd2", "FAIL") for event in events):
+        notes.append(_ALL_WAITING)
+    return notes
+
+
+def next_note(names: Sequence[str]) -> str:
+    return f"the far end. To go on, ask about one of these: {', '.join(names[:_MOST_NEXT])}"
+
+
+def of_run(keys: Iterable[EventKey], run_id: str, opened: Opened) -> tuple[list[Record], list[str]]:
+    """Each attempt of each step of a run, and its failed datasets. Failures first."""
+    attempts: dict[object, list[EventKey]] = defaultdict(list)
+    for key in reversed(told(keys)):
+        attempts[key.of].append(key)
+    found: list[tuple[int, Record]] = []
+    events: list[LineageEvent] = []
+    for ends in attempts.values():
+        own = [key for key in ends if key.dataset is None]
+        kinds = Counter(key.event_type for key in ends if key.dataset)
+        # The start of a step only where it has no end.
+        shown = [key for key in own if key.event_type != "START"] or own
+        failed = [key for key in reversed(ends) if key.dataset and key.event_type == "FAIL"]
+        for row in opened.get([*shown, *failed]):
+            event: LineageEvent = row.data
+            if event.run_id != run_id:  # Another run with the same name in the key.
+                continue
+            fields = event.model_dump(mode="json", exclude={"dag_id", "run_id", "message"})
+            fields |= {"inputs": short(event.inputs), "outputs": short(event.outputs)}
+            if event.dataset is None:
+                fields["datasets_complete"] = kinds["COMPLETE"]
+            rank = {"FAIL": 0, "START": 1}.get(event.event_type, 2)
+            found.append((rank, Record(row.id, row.link, fields)))
+            events.append(event)
+    notes = event_notes(events)
+    if silent := sorted({e.step for e in events if e.event_type == "FAIL" and _names_none(e)}):
+        notes.append(
+            f"what {', '.join(silent)} read and had written when it failed: its event names no "
+            "table"
+        )
+    if begun := sorted({event.step for event in events if event.event_type == "START"}):
+        notes.append(
+            f"how {', '.join(begun)} ended: it still runs, was killed, or its events were lost"
+        )
+    found.sort(key=lambda one: one[0])
+    return [record for _, record in found], notes
+
+
+def _names_none(event: LineageEvent) -> bool:
+    return not event.inputs and not event.outputs

@@ -9,14 +9,14 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from pipeline_oncall_agent.collectors.base import BadQuestion, Collectors
 from pipeline_oncall_agent.collectors.errors import SourceError
 from pipeline_oncall_agent.collectors.items import LogResult, Record, Result
 from pipeline_oncall_agent.evidence import Count, Layer, RunState, ServiceSource, TaskSource
 from pipeline_oncall_agent.gate import Refused
-from pipeline_oncall_agent.schema import FormatError, Name, Strict, TableName, parse
+from pipeline_oncall_agent.schema import FormatError, Name, Strict, parse
 
 # Anything else that goes wrong in a tool: its text could quote a login or a row value.
 FAILED = "this tool failed, and its error is not shown"
@@ -84,7 +84,19 @@ class Stream(Strict):
 
 
 class Lineage(Strict):
-    table: Annotated[TableName, Field(description="<schema>.<table>, as in Trino.")]
+    table: Annotated[
+        str,
+        StringConstraints(
+            pattern=r"^(?:[a-z0-9_]+\.[a-z0-9_]+|(?:raw|quarantine)/[a-z0-9_]+/[a-z0-9_]+)$"
+        ),
+        Field(description="<schema>.<table> as in Trino, or raw/<source>/<dataset>."),
+    ]
+    direction: Literal["upstream", "downstream"]
+
+
+class RunLineage(Strict):
+    dag_id: Name
+    run_id: Name
 
 
 class FindingCounts(Strict):
@@ -168,10 +180,18 @@ EVIDENCE_TOOLS: Mapping[str, Tool] = {
         lambda collectors, a: collectors.stream_offsets(a.dataset, a.before),
     ),
     "lineage": Tool(
-        "What a table reads and what reads it, at any distance, from the dbt manifest. `distance` "
-        "is the number of steps.",
+        "What a table is made from (`upstream`, back to the delivered files) or what is made from "
+        "it (`downstream`), at any distance. Each record is one table: `reads` is what it is made "
+        "from, `distance` the number of steps. `from` says who knows: `event`, the newest run that "
+        "wrote it or failed to, or `manifest`, what dbt declares.",
         Lineage,
-        lambda collectors, a: collectors.lineage(a.table),
+        lambda collectors, a: collectors.lineage(a.table, a.direction),
+    ),
+    "run_lineage": Tool(
+        "What each step of one Airflow run read and wrote, failures first. For a failed step, "
+        "`outputs` is what it was to write. A dataset that failed has its own record.",
+        RunLineage,
+        lambda collectors, a: collectors.run_lineage(a.dag_id, a.run_id),
     ),
     "finding_counts": Tool(
         "How many findings of the data checks the last good Gold build had, by check, reason, "

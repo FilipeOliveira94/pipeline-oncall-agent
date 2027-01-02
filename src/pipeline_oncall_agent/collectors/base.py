@@ -8,15 +8,24 @@ because a cut before the cleaning could leave half of a value that is not recogn
 import datetime as dt
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import islice
 from os.path import commonprefix
 from typing import Any, Protocol, get_args
 
 from pipeline_oncall_agent.collectors.gaps import Window, gaps
-from pipeline_oncall_agent.collectors.graph import TABLE_TYPES, related, table_of
 from pipeline_oncall_agent.collectors.items import Limits, LogLine, LogResult, Record, Result, Row
+from pipeline_oncall_agent.collectors.lineage import (
+    DIRECTIONS,
+    EventKey,
+    Opened,
+    Picture,
+    next_note,
+    of_run,
+    told,
+    writers,
+)
 from pipeline_oncall_agent.collectors.logs import pick, read_line, too_long
 from pipeline_oncall_agent.collectors.redact import redact
 from pipeline_oncall_agent.collectors.sql import NOT_SHOWN, without_sql
@@ -45,6 +54,9 @@ MAX_TEXT = 100_000
 MAX_RAW_LINE = 1 << 20
 _LONGEST_TIME = 40
 _MOST_ROUNDS = 6
+NO_EVENT_OF_RUN = "no lineage event is of such a run"
+NO_TABLE = "no lineage event and no node of the manifest names such a table"
+SILENT = "The stream and some landings write none, and events are deleted after about 30 days"
 
 
 class HoldsAValue(LookupError):
@@ -134,6 +146,14 @@ class Backend(Protocol):
 
     def findings(self) -> Found[Row]:
         """Counted by check, reason, table and date, from the last good Gold build."""
+        ...
+
+    def lineage_keys(self, dag_id: str | None = None, run_id: str | None = None) -> Found[EventKey]:
+        """The lineage events of all runs or of one, by name. Nothing is opened."""
+        ...
+
+    def lineage_events(self, keys: Sequence[EventKey]) -> list[Row]:
+        """These events, in this order, without those that are gone."""
         ...
 
     def absent_tables(self) -> tuple[str, ...]:
@@ -266,44 +286,56 @@ class Collectors:
         )
         return self._result(replace(found, items=records))
 
-    def lineage(self, table: str) -> Result:
-        """What a table reads and what reads it, at any distance, from the dbt manifest."""
-        found = self._backend.manifest()
-        rows = {row.data.unique_id: row for row in found.items}
-        nodes = [row.data for row in rows.values()]
-        tables = {n.unique_id: table_of(n) for n in nodes if n.resource_type in TABLE_TYPES}
-        start = {id_ for id_, name in tables.items() if name == table}
-        if not start:
-            missing = found.missing or "the manifest does not name such a table"
-            return self._result(Found(missing=missing))
+    def lineage(self, table: str, direction: str) -> Result:
+        """What a table is made from, or what is made from it, at any distance: from the lineage
+        events, and from the dbt manifest where no event writes a table."""
+        _one_of("direction", direction, DIRECTIONS)
+        keys, opened = self._backend.lineage_keys(), Opened(self._events)
+        manifest = self._backend.manifest()
+        nodes = list(manifest.items)
+        picture = Picture(writers(keys.items, opened), nodes)
+        notes = _gone(keys, opened)
+        if not picture.knows(table):
+            missing = ". ".join(filter(None, (NO_TABLE, keys.missing, manifest.missing, SILENT)))
+            return self._result(Found(notes=tuple(notes), missing=missing))
+        if keys.missing:
+            notes.append(f"{keys.missing}: all of this is from the dbt manifest")
+        if manifest.missing:
+            notes.append(f"{manifest.missing}: a table that no event writes is not known here")
+        records, more = picture.records(table, direction)
+        names = list(dict.fromkeys(str(record.fields["table"]) for record in records))
+        ids = {row.data.unique_id for name in names for row in picture.nodes.get(name, ())}
+        if tests := sum(
+            row.data.resource_type == "test" and not ids.isdisjoint(row.data.depends_on)
+            for row in nodes
+        ):
+            more.append(f"{tests:,} dbt tests of these tables are not shown")
+        missing = None if records else f"nothing says what this table is made from. {SILENT}"
+        found = Found(records, len(records), (*notes, *more), missing)
+        result = self._result(found)
+        shown = dict.fromkeys(str(record.fields["table"]) for record in result.items)
+        cut = [name for name in names if name not in shown]
+        if further := picture.next_questions(shown, cut, direction):
+            note = self._clean(next_note(further))
+            result = replace(result, left_out=(*result.left_out, note))
+        return result
 
-        def record(id_: str, direction: str, distance: int) -> Record:
-            row, node = rows[id_], rows[id_].data
-            fields: dict[str, object] = {
-                "table": tables[id_], "resource_type": node.resource_type,
-                "direction": direction, "distance": distance,
-            }  # fmt: skip
-            if direction == "itself":
-                reads = [tables[parent] for parent in node.depends_on if parent in tables]
-                fields |= {"depends_on": reads, "columns": list(node.columns)}
-            return Record(row.id, row.link, fields)
+    def run_lineage(self, dag_id: str, run_id: str) -> Result:
+        """What each step of a run read and wrote, or was to write when it failed."""
+        keys = self._backend.lineage_keys(dag_id, run_id)
+        opened = Opened(self._events)
+        records, notes = of_run(keys.items, run_id, opened)
+        missing = None if records else f"{NO_EVENT_OF_RUN}. {SILENT}"
+        notes = (*_gone(keys, opened), *notes)
+        return self._result(Found(records, len(records), notes, missing))
 
-        records = [record(id_, "itself", 0) for id_ in sorted(start)]
-        built = [node for node in nodes if node.unique_id in tables]
-        others = [
-            (distance, direction, tables[id_], id_)
-            for direction in ("downstream", "upstream")
-            for id_, distance in related(built, start, direction).items()
-        ]
-        # The nearest first in both directions, so a limit does not take one of them whole.
-        records += [record(id_, direction, steps) for steps, direction, _, id_ in sorted(others)]
-        notes = ["the columns of the other tables, and what each one reads itself"]
-        ids = {record.id for record in records}
-        shown = {id_ for id_, row in rows.items() if row.id in ids}
-        tests = [n for n in nodes if n.resource_type == "test" and shown.intersection(n.depends_on)]
-        if tests:
-            notes.append(f"{len(tests):,} dbt tests of these tables are not shown")
-        return self._result(Found(records, len(records), tuple(notes)))
+    def _events(self, keys: Sequence[EventKey]) -> list[Row]:
+        """A value in a run id is hard to recognise in the name of an event, where other characters
+        stand in it. The run id itself as the link keeps such a row out, as in every result."""
+        rows = self._backend.lineage_events(keys)
+        ids = {row.data.run_id for row in rows}
+        told = {id_ for id_ in ids if self._clean(id_) != id_}
+        return [replace(r, link=r.data.run_id) if r.data.run_id in told else r for r in rows]
 
     def finding_counts(self, table: str | None = None) -> Result:
         """How many findings the last good Gold build had, never which."""
@@ -333,11 +365,16 @@ class Collectors:
         What is not there, or may not be shown, is a ``LookupError``, so no row is lost in
         silence. An empty table is not an error.
         """
-        _one_of("kind", kind, (*TABLES, "manifest_nodes", "finding_counts"))
+        _one_of("kind", kind, (*TABLES, "manifest_nodes", "lineage", "finding_counts"))
         if kind == "manifest_nodes":
             found = self._backend.manifest()
         elif kind == "finding_counts":
             found = self._backend.findings()
+        elif kind == "lineage":
+            keys, opened = self._backend.lineage_keys(), Opened(self._events)
+            found = Found(opened.get(told(keys.items)))
+            if lost := _gone(keys, opened):
+                raise LookupError(self._clean("; ".join(lost)))
         else:
             found = self._backend.rows(kind)
         if found.not_there:
@@ -481,6 +518,12 @@ class Collectors:
             return value
 
         return {name: go(value) for name, value in fields.items()}, cut
+
+
+def _gone(keys: Found[EventKey], opened: Opened) -> list[str]:
+    """The events that are not in the answer, and have to be."""
+    gone = f"{opened.gone:,} lineage events went away while they were read"
+    return [*keys.notes, *([gone] if opened.gone else [])]
 
 
 def _where(**values: str | None) -> dict[str, tuple[str, ...]]:

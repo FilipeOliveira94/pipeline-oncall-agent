@@ -55,14 +55,13 @@ def test_a_recording_answers_as_the_live_platform_did(tmp_path: Path, entry) -> 
 
     assert shown(replay) == shown(live)
     was, now = evidence(id_), load_evidence(tmp_path / "incidents", id_)
-    for name in set(RECORDS) - {"logs", "lineage"}:
+    for name in set(RECORDS) - {"logs"}:
         assert len(getattr(now, name)) == len(getattr(was, name)), name
     for log in now.logs:
         mine, theirs = replay.log_lines(log.source), live.log_lines(log.source)
         assert [(x.time, x.text) for x in mine] == [(x.time, x.text) for x in theirs]
     assert now.info.recorded_at == was.info.recorded_at
-    # Until POA-15 has a reader.
-    assert now.lineage == ()
+    assert now.lineage == was.lineage
     build_set([id_], tmp_path / "incidents", tmp_path / ANSWERS)
 
 
@@ -171,7 +170,7 @@ def test_each_fact_gets_every_line_that_its_searches_find(tmp_path: Path) -> Non
         {"log": "telemetry-bronze", "pattern": "."},
         {"file": "step_runs", "where": {"error_type": "trino_login"}},
         {"file": "step_runs", "where": {"full_rebuild": 0}},  # Not the same as false.
-        {"file": "lineage", "where": {"event_type": "FAIL"}},
+        {"file": "lineage", "where": {"event_type": "START"}},
     ],
 )
 def test_a_fact_that_nothing_proves_is_named_by_its_number(tmp_path: Path, search: dict) -> None:
