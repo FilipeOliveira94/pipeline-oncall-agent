@@ -196,6 +196,15 @@ def test_findings_are_counts_and_an_absent_table_is_named(root: Path) -> None:
     assert some.left_out == (f"finding tables that are not there: {FINDING_TABLES[2]}",)
 
 
+def test_a_recording_keeps_the_text_of_the_whole_stream(root: Path) -> None:
+    collectors = write(root, "finding_counts", {"table": "bioguardia_telemetry"})
+    (item,) = collectors.finding_counts("bioguardia_telemetry").items
+    assert item.fields["table"] == "bioguardia_telemetry"
+    for value in ("bioguardia_ops", "bioguardia_telemetry_x", "bioguardia_telemetry\n"):
+        with pytest.raises(FormatError, match="finding_counts.jsonl line 1: table: "):
+            write(root, "finding_counts", {"table": value})
+
+
 @pytest.mark.parametrize("field", ["check", "reason", "table"])
 def test_a_value_does_not_pass_as_a_code(root: Path, field: str) -> None:
     for value in ("STF-0000123", "maria@example.org", "111.444.777-35", "a:b", "-23.55", "23.55"):

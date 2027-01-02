@@ -126,8 +126,9 @@ class TrinoStandin(Database):
             try:
                 self._rows = [list(row) for _, row in self.run(request.content.decode())]
             except sqlite3.OperationalError as error:
-                assert "no such table" in str(error)
-                return httpx2.Response(200, json=failed("TABLE_NOT_FOUND"))
+                names = {"no such table": "TABLE_NOT_FOUND", "no such column": "COLUMN_NOT_FOUND"}
+                (name,) = [name for text, name in names.items() if text in str(error)]
+                return httpx2.Response(200, json=failed(name))
             return httpx2.Response(200, json=self._part(0) | {"data": None})
         return httpx2.Response(200, json=self._part(int(request.url.path.rsplit("/", 1)[1])))
 

@@ -38,6 +38,8 @@ ErrorType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 Code = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=100)]
 # Stands for a check, reason or table that is not one, so the finding still counts.
 NOT_A_CODE = "not_a_code"
+# What a finding about the whole telemetry stream has instead of a table. This one text, no other.
+WHOLE_STREAM = "bioguardia_telemetry"
 LOG_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}"
 LogName = Annotated[str, StringConstraints(pattern=rf"^{LOG_NAME}$")]
 # The names that lineage may show. A delivery id is the one part that is not a plain code or a date.
@@ -249,7 +251,8 @@ class FindingCount(Strict):
     table: Annotated[
         str,
         StringConstraints(
-            pattern=rf"^(?:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|{NOT_A_CODE})$", max_length=200
+            pattern=rf"^(?:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|{WHOLE_STREAM}|{NOT_A_CODE})$",
+            max_length=200,
         ),
     ]
     # Some finding tables have no date.

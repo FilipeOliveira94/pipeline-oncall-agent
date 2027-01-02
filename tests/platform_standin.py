@@ -46,12 +46,15 @@ OPEN = "bioguardia_operations.fct_bioguardia_operations_quality_findings"
 def finding(table: str, count: FindingCount | None = None, **more: object) -> dict[str, object]:
     """A row of a finding table, with a planted value in each column that is not counted."""
     row: dict[str, object] = {"finding_id": PLANTED, "business_key": PLANTED, "detail": PLANTED}
-    check = "check_name" if "reconciliation_findings" in table else "issue_class"
-    row |= {check: count and count.check, "reason": count and count.reason, "field": PLANTED}
+    stream = "stream_findings" in table
+    check = "check_name" if stream or "reconciliation_findings" in table else "issue_class"
+    row |= {check: count and count.check, "reason": count and count.reason}
     row |= {"source_dataset": count and count.table, "records": 1000}
+    # The stream table has no `field`, and it has a column that the others do not.
+    row["day_build_id" if stream else "field"] = PLANTED
     if "fct_bioguardia_reconciliation_findings" in table:
         row["export_date"] = "2026-12-19"
-    if "stream_findings" in table:
+    if stream:
         row["utc_date"] = "2026-12-18"
     return row | more
 
