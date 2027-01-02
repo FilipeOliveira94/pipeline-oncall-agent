@@ -27,7 +27,6 @@ from pipeline_oncall_agent.collectors.base import Collectors
 from pipeline_oncall_agent.collectors.buckets import Buckets
 from pipeline_oncall_agent.collectors.errors import SourceError
 from pipeline_oncall_agent.collectors.items import Limits, LogResult, Result, Row
-from pipeline_oncall_agent.collectors.lineage import run_in_key
 from pipeline_oncall_agent.collectors.live import LINEAGE, MANIFEST
 from pipeline_oncall_agent.collectors.postgres import Postgres
 from pipeline_oncall_agent.collectors.recorded import Recorded
@@ -426,7 +425,7 @@ def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform,
     lines = [json.dumps({"event": line, "timestamp": START}) for line in (text, failure)]
     logs = [name for name in platform.objects if name != MANIFEST and LINEAGE not in name]
     [event] = gate().evidence().lineage
-    by_hand = event.model_copy(update={"run_id": f"manual__{VALUES[-1]}", "error_type": "x"})
+    by_hand = event.model_copy(update={"run_id": "manual__maria.s@mail.example"})
     platform.objects |= lineage_objects([by_hand, event.model_copy(update={"step": "later"})])
     for name in [*logs, f"{START}/20261221T10.log"]:
         platform.objects[name] = "\n".join([text, *lines]).encode()
@@ -442,7 +441,7 @@ def test_a_value_in_a_live_log_or_a_run_id_does_not_come_out(platform: Platform,
     # Nor does what the name of an event makes of it.
     asked = [Collectors(platform.live(gate()), clean=clean) for clean in (redact, str)]
     hand, plain = (repr(c.run_lineage(TRANSFORM, by_hand.run_id)) for c in asked)
-    assert run_in_key(VALUES[-1]) not in hand and run_in_key(VALUES[-1]) in plain
+    assert "maria.s_mail.example" not in hand and "maria.s_mail.example" in plain
     assert "1 records have a value in the id" in hand
 
 

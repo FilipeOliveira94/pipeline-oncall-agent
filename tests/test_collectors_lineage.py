@@ -201,6 +201,7 @@ def test_the_last_good_event_stands_beside_a_later_failure(both) -> None:
         built("silver", "patrols", "silver.old", hour=4),
         built("silver", "patrols", *good, hour=5),
         built("silver", "patrols", *bad, hour=6, error_type="spark_error"),
+        built("silver", "patrols", "silver.begun", hour=8, event_type="START"),
     ]
     fields = ("table", "event_type", "error_type", "reads")
     failed = (silver, "FAIL", "spark_error", bad)
@@ -217,10 +218,12 @@ def test_the_landings_of_what_bronze_read_and_the_newest_one(both) -> None:
     refused = landing("zones", 19, 2, hour=20, error_type="input_rejected")
     old = built("bronze", "zones", raw("zones", 12), hour=10)
     asked = lambda c: c.lineage(table("bronze", "zones"), "upstream")  # noqa: E731
-    result = both([*days, old, refused], []).ask(asked)
+    again = landing("zones", 12, hour=15, error_type="terminated")
+    result = both([*days, old, refused, again], []).ask(asked)
     assert shown(result, "event_type", "reads") == [
         ("COMPLETE", [raw("zones", 12)]),
         ("FAIL", [file("zones", 19, 2)]),
+        ("FAIL", [file("zones", 12)]),
         ("COMPLETE", [file("zones", 19)]),
         ("COMPLETE", [file("zones", 12)]),
     ]
@@ -383,9 +386,12 @@ def test_what_is_lost_or_odd_is_counted_and_stops_a_recording(both, tmp_path: Pa
     with pytest.raises(LookupError, match="^1 other objects beside"):
         record(found)
 
-    odd = both([*CHAIN, gold(COVERAGE, MART, "not_a_name")])
+    odd = both([*CHAIN, gold(COVERAGE, MART, "not_a_name", outputs=[COVERAGE, "not_a_name"])])
     result = odd.ask(lambda c: c.lineage(COVERAGE, "upstream"))
-    assert "1 inputs or outputs whose name has an unknown form" in result.left_out
+    assert "2 inputs or outputs whose name has an unknown form" in result.left_out
+    # It is no table, so nothing is made from it.
+    assert "not_a_name" not in repr(result.left_out)
+    assert odd.ask(lambda c: c.lineage("not_a_name", "upstream")).missing.startswith("no lineage")
     with pytest.raises(NotRecorded) as error:
         record(odd)
     assert error.value.why == ("a lineage event has a name of an unknown form",)
